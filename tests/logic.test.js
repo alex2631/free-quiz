@@ -219,3 +219,34 @@ test('Spaltenwerkzeuge: löschen, einfügen, Grenze verschieben', () => {
   assert.deepEqual(FQ.swapPair(['a'], [], 1), { terms: ['a', ''], defs: ['', ''] });
   assert.deepEqual(FQ.pairsToCards(['a', 'b', ''], ['1', '', '3']), [{ term: 'a', definition: '1' }]);
 });
+
+test('mcOptions: richtige Antwort plus 3 verschiedene falsche aus dem Set', () => {
+  const cards = ['a', 'b', 'c', 'd', 'e', 'f'].map((x, i) => ({ id: 'id' + i, term: x, definition: x.toUpperCase() }));
+  for (let n = 0; n < 20; n++) {
+    const opts = FQ.mcOptions(cards, cards[2], 'definition');
+    assert.equal(opts.length, 4);
+    assert.ok(opts.includes('C'));
+    assert.equal(new Set(opts).size, 4);
+    opts.forEach((o) => assert.ok(cards.some((c) => c.definition === o)));
+  }
+});
+
+test('mcOptions: kleine Sets und doppelte Antworten', () => {
+  const cards = [
+    { id: 'aa11', term: 'also', definition: 'auch' },
+    { id: 'bb22', term: 'too', definition: 'Auch' },
+    { id: 'cc33', term: 'art', definition: 'Kunst' },
+  ];
+  const opts = FQ.mcOptions(cards, cards[0], 'definition');
+  assert.deepEqual(opts.slice().sort(), ['Kunst', 'auch']);
+  assert.deepEqual(FQ.mcOptions(cards, cards[2], 'term').sort(), ['also', 'art', 'too']);
+});
+
+test('mcSession mischt und begrenzt die Anzahl', () => {
+  const cards = Array.from({ length: 30 }, (_, i) => ({ id: 'c' + i, term: 't' + i, definition: 'd' + i }));
+  assert.equal(FQ.mcSession(cards).length, 30);
+  const ten = FQ.mcSession(cards, { size: 10 });
+  assert.equal(ten.length, 10);
+  assert.equal(new Set(ten).size, 10);
+  assert.equal(FQ.mcSession(cards.slice(0, 5), { size: 10 }).length, 5);
+});

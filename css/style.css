@@ -513,6 +513,50 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 .toast.hide { opacity: 0; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 
+/* ---------- Multiple Choice ---------- */
+
+.mode-icon.choice::before, .mode-icon.choice::after {
+  content: ""; position: absolute; left: 10px; width: 26px; height: 9px; border-radius: 4px;
+}
+.mode-icon.choice::before { top: 11px; background: var(--brand); }
+.mode-icon.choice::after { top: 25px; background: var(--accent); opacity: 0.85; }
+
+.mc-start { text-align: center; }
+.mc-start h2 { margin-top: 0; }
+.mc-size-label { font-weight: 650; margin: 1.4rem 0 0.2rem; }
+.mc-counter { font-variant-numeric: tabular-nums; }
+
+.mc-options { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; margin-top: 0.8rem; }
+.mc-option {
+  display: flex; align-items: center; gap: 0.75rem; text-align: left;
+  padding: 0.9rem 1rem; min-height: 3.6rem; border-radius: 12px; cursor: pointer;
+  font: inherit; font-size: 1.05rem; color: var(--text);
+  background: var(--surface); border: 2px solid var(--border);
+  transition: transform 0.18s var(--ease-out, ease), border-color 0.15s, background-color 0.15s, opacity 0.2s, box-shadow 0.18s;
+  animation: fade-up 0.35s var(--ease-out, ease) both; animation-delay: calc(var(--i, 0) * 0.04s + 0.08s);
+}
+.mc-option:hover:not(:disabled) { border-color: var(--brand); transform: translateY(-2px); box-shadow: var(--shadow-hover, 0 4px 12px rgba(0,0,0,0.1)); }
+.mc-option:active:not(:disabled) { transform: scale(0.97); transition-duration: 0.06s; }
+.mc-option:focus-visible { outline: 3px solid var(--brand-soft); outline-offset: 2px; }
+.mc-option:disabled { cursor: default; }
+.mc-key {
+  flex: none; width: 1.7rem; height: 1.7rem; display: grid; place-items: center;
+  border-radius: 8px; font-size: 0.85rem; font-weight: 700;
+  background: var(--surface-2); color: var(--muted);
+}
+.mc-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mc-option.right { border-color: var(--ok); background: var(--ok-bg); animation: mc-pop 0.4s var(--ease-spring, ease); }
+.mc-option.right .mc-key { background: var(--ok); color: #fff; }
+.mc-option.wrong { border-color: var(--bad); background: var(--bad-bg); animation: shake 0.4s ease; }
+.mc-option.wrong .mc-key { background: var(--bad); color: #fff; }
+.mc-option.dim { opacity: 0.45; animation: none; }
+@keyframes mc-pop { 40% { transform: scale(1.04); } }
+.mc-actions { margin-top: 1rem; }
+@media (max-width: 560px) {
+  .mc-options { grid-template-columns: 1fr; }
+}
+@media (hover: none) and (pointer: coarse) { .mc-key { display: none; } }
+
 /* ================================================================
    Animationen
    ================================================================ */
@@ -741,6 +785,8 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
   .learn-top { gap: 0.6rem; }
   .learn-top .bar { flex-basis: 100%; order: 2; }
   .dir { width: 100%; justify-content: space-between; }
+  .learn-top .mc-counter:not(:empty) { order: 3; margin-left: auto; }
+  .learn-top .mc-counter:not(:empty) ~ .dir { order: 1; }
   .answer-input { font-size: 16px; } /* verhindert Auto-Zoom am iPhone */
   .row-actions .btn { flex: 1 1 auto; }
   .row-actions .spacer { display: none; }

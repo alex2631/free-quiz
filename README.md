@@ -30,6 +30,10 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
   - erkennt kleine Tippfehler („Fast!“) und erlaubt „Ich hatte recht“
   - mehrere richtige Antworten mit `/` trennen: `fast / quick`
   - wenn alles gekonnt ist: „Alles nochmal abfragen“, z. B. vor dem Test
+- **Multiple Choice**: eigener Modus, richtige Antwort aus 4 Möglichkeiten wählen (Tasten 1–4)
+  - falsche Antworten kommen aus demselben Set
+  - 10, 20 oder alle Fragen; am Ende „Falsche nochmal“
+  - zählt nicht zum Lernfortschritt, man kann beliebig oft üben
 - **Beispiel-Set** mit 30 Englisch-Vokabeln zum Ausprobieren
 
 - **Animationen**: Seiten und Kacheln gleiten rein, Buttons reagieren auf Maus und Klick, Karten ploppen rein,

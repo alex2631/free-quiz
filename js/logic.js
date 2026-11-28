@@ -296,6 +296,27 @@
 
   // ---------- Sicherung laden (Datei kommt von außen -> alles prüfen) ----------
 
+  // ---------- Multiple Choice ----------
+
+  // Antwortmöglichkeiten für eine Karte: die richtige plus falsche aus
+  // anderen Karten desselben Sets. Doppelte (gleich geschriebene) fallen weg.
+  function mcOptions(cards, card, field, { count = 4, rand = Math.random } = {}) {
+    const answer = card[field];
+    const seen = new Set([normalize(answer)]);
+    const pool = [];
+    shuffle(cards.filter((c) => c.id !== card.id), rand).forEach((c) => {
+      const key = normalize(c[field]);
+      if (key && !seen.has(key)) { seen.add(key); pool.push(c[field]); }
+    });
+    return shuffle([answer, ...pool.slice(0, count - 1)], rand);
+  }
+
+  // Reihenfolge für eine Runde: zufällig, auf `size` Karten begrenzt (0 = alle)
+  function mcSession(cards, { size = 0, rand = Math.random } = {}) {
+    const ids = shuffle(cards.map((c) => c.id), rand);
+    return size > 0 ? ids.slice(0, size) : ids;
+  }
+
   const ID_RE = /^[a-z0-9]{4,40}$/i;
 
   function sanitizeImport(json, existingIds = []) {
@@ -339,6 +360,7 @@
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,
     flashRoundDone, flashAllKnown, flashNextRound,
+    mcOptions, mcSession,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

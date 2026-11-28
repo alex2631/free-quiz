@@ -7,6 +7,7 @@
  *   #/edit/ID     Set bearbeiten
  *   #/cards/ID    Karteikarten
  *   #/learn/ID    Lernmodus
+ *   #/choice/ID   Multiple Choice
  */
 (function () {
   'use strict';
@@ -187,11 +188,12 @@
     const set = id ? findSet(id) : null;
 
     if (view === 'new') renderEditor(null);
-    else if (['set', 'edit', 'cards', 'learn'].includes(view) && !set) location.hash = '#/';
+    else if (['set', 'edit', 'cards', 'learn', 'choice'].includes(view) && !set) location.hash = '#/';
     else if (view === 'set') renderSet(set);
     else if (view === 'edit') renderEditor(set);
     else if (view === 'cards') renderFlashcards(set);
     else if (view === 'learn') renderLearn(set);
+    else if (view === 'choice') renderChoice(set);
     else renderHome();
     window.scrollTo(0, 0);
     // Neue Seite sanft einblenden
@@ -318,6 +320,11 @@
           <span class="mode-icon learn" aria-hidden="true"></span>
           <strong>Lernen</strong><span class="muted">Antworten eintippen · ${st.total - st.known ? `${st.total - st.known} zu lernen` : 'alles gelernt ✓'}</span>
         </a>
+        ${set.cards.length >= 2 ? `
+        <a class="mode" href="#/choice/${set.id}">
+          <span class="mode-icon choice" aria-hidden="true"></span>
+          <strong>Multiple Choice</strong><span class="muted">Richtige Antwort auswählen</span>
+        </a>` : ''}
       </div>
       <div class="stats">
         <div><span class="num">${st.new}</span>Neu</div>
@@ -1254,6 +1261,196 @@
     });
 
     startRound();
+  }
+
+  // ---------- Multiple Choice (eigener Modus, ändert den Lernfortschritt nicht) ----------
+
+  function renderChoice(set) {
+    if (set.cards.length < 2) { location.hash = `#/set/${set.id}`; return; }
+    document.title = `Multiple Choice · ${set.title}`;
+
+    const s = { ids: [], pos: 0, results: [], current: null, phase: 'start', timer: null };
+    cleanup.push(() => clearTimeout(s.timer));
+
+    app.innerHTML = `
+      <a class="back" href="#/set/${set.id}">‹ ${esc(set.title)}</a>
+      <div class="learn-top">
+        <div class="bar thin grow"><span class="known" id="roundBar"></span></div>
+        <span class="muted small mc-counter" id="counter"></span>
+        <label class="dir">Abfragen
+          <select id="dir">
+            <option value="def">Begriff → Definition</option>
+            <option value="term">Definition → Begriff</option>
+            <option value="mixed">Gemischt</option>
+          </select>
+        </label>
+      </div>
+      <div id="stage" class="stage"></div>`;
+
+    const stage = $('#stage');
+    const dirSel = $('#dir');
+    dirSel.value = data.settings.mcDirection || 'def';
+    dirSel.onchange = () => {
+      data.settings.mcDirection = dirSel.value;
+      save();
+      if (s.phase === 'ask') ask();
+      dirSel.blur();
+    };
+
+    function updateBar() {
+      const total = s.ids.length || 1;
+      $('#roundBar').style.width = `${(s.results.length / total) * 100}%`;
+      $('#counter').textContent = s.phase === 'ask' || s.phase === 'feedback'
+        ? `${Math.min(s.results.length + (s.phase === 'ask' ? 1 : 0), s.ids.length)} / ${s.ids.length}` : '';
+    }
+
+    function startScreen() {
+      s.phase = 'start';
+      s.ids = [];
+      s.results = [];
+      updateBar();
+      const n = set.cards.length;
+      const sizes = [10, 20].filter((x) => x < n);
+      stage.className = 'stage q-enter';
+      stage.innerHTML = `
+        <div class="mc-start">
+          <h2>Multiple Choice</h2>
+          <p class="muted">Wähle bei jeder Frage die richtige Antwort aus. Das zählt nicht zum Lernfortschritt,
+            du kannst also so oft üben, wie du willst.</p>
+          <p class="mc-size-label">Wie viele Fragen?</p>
+          <div class="row-actions center">
+            ${sizes.map((x) => `<button class="btn" type="button" data-size="${x}">${x}</button>`).join('')}
+            <button class="btn primary" type="button" data-size="0">Alle ${n}</button>
+          </div>
+        </div>`;
+      stage.querySelectorAll('[data-size]').forEach((b) => {
+        b.onclick = () => start(FQ.mcSession(set.cards, { size: Number(b.dataset.size) }));
+      });
+    }
+
+    function start(ids) {
+      s.ids = ids;
+      s.pos = 0;
+      s.results = [];
+      ask();
+    }
+
+    function ask() {
+      clearTimeout(s.timer);
+      if (s.pos >= s.ids.length) return summary();
+      const card = set.cards.find((c) => c.id === s.ids[s.pos]);
+      const dir = data.settings.mcDirection || 'def';
+      const showTerm = dir === 'def' ? true : dir === 'term' ? false : Math.random() < 0.5;
+      const field = showTerm ? 'definition' : 'term';
+      const options = FQ.mcOptions(set.cards, card, field);
+      s.current = { card, answer: card[field], options };
+      s.phase = 'ask';
+      updateBar();
+
+      stage.className = 'stage q-enter';
+      stage.innerHTML = `
+        <div class="question">
+          <span class="label">${showTerm ? 'Begriff' : 'Definition'}</span>
+          <div class="prompt">${esc(showTerm ? card.term : card.definition)}</div>
+        </div>
+        <p class="muted small">Wähle ${showTerm ? 'die richtige Definition' : 'den richtigen Begriff'}</p>
+        <div class="mc-options">
+          ${options.map((o, i) => `
+            <button class="mc-option" type="button" data-i="${i}" style="--i:${i}">
+              <span class="mc-key">${i + 1}</span><span class="mc-text">${esc(o)}</span>
+            </button>`).join('')}
+        </div>
+        <div class="row-actions mc-actions">
+          <button class="btn subtle" id="dontKnow" type="button">Weiß ich nicht</button>
+        </div>
+        <div id="feedback" class="feedback" aria-live="polite"></div>`;
+
+      stage.querySelectorAll('.mc-option').forEach((b) => {
+        b.onclick = () => choose(Number(b.dataset.i));
+      });
+      $('#dontKnow').onclick = () => choose(-1);
+    }
+
+    function choose(i) {
+      if (s.phase !== 'ask') return;
+      s.phase = 'feedback';
+      const { card, answer, options } = s.current;
+      const correct = i >= 0 && options[i] === answer;
+      s.results.push({ id: card.id, correct });
+      s.pos++;
+
+      stage.querySelectorAll('.mc-option').forEach((b, j) => {
+        b.disabled = true;
+        if (options[j] === answer) b.classList.add('right');
+        else if (j === i) b.classList.add('wrong');
+        else b.classList.add('dim');
+      });
+      $('.mc-actions').remove();
+      updateBar();
+
+      const fb = $('#feedback');
+      if (correct) {
+        stage.classList.add('is-right');
+        fb.innerHTML = '<p class="fb-title right">✓ Richtig!</p>';
+        s.timer = setTimeout(ask, 900);
+        return;
+      }
+      stage.classList.add('is-wrong');
+      fb.innerHTML = `
+        <p class="fb-title wrong">${i >= 0 ? 'Leider falsch.' : 'Kein Problem, merk sie dir:'}</p>
+        <p class="fb-line"><span class="muted">Richtig</span><strong>${esc(answer)}</strong></p>
+        <div class="row-actions">
+          <span class="spacer"></span>
+          <button class="btn primary" id="nextBtn" type="button">Weiter <span class="keys">(Enter)</span></button>
+        </div>`;
+      $('#nextBtn').onclick = ask;
+    }
+
+    function summary() {
+      s.phase = 'summary';
+      updateBar();
+      const total = s.results.length;
+      const right = s.results.filter((r) => r.correct).length;
+      const wrong = s.results.filter((r) => !r.correct);
+      const pct = Math.round((right / total) * 100);
+      stage.className = 'stage';
+      stage.innerHTML = `
+        <div class="summary">
+          <div class="big-check ${right === total ? '' : 'partial'}" aria-hidden="true">${right === total ? '★' : '✓'}</div>
+          <h2>${right === total ? 'Alles richtig!' : pct >= 70 ? 'Gut gemacht!' : 'Runde geschafft!'}</h2>
+          <p><strong>${right} von ${total}</strong> richtig (${pct} %).</p>
+          ${wrong.length ? `
+            <h3>Diese waren falsch</h3>
+            <ul class="card-list compact">
+              ${wrong.map((r) => {
+                const c = set.cards.find((x) => x.id === r.id);
+                return `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span></li>`;
+              }).join('')}
+            </ul>` : ''}
+          <div class="row-actions center">
+            <a class="btn" href="#/set/${set.id}">Zur Übersicht</a>
+            <button class="btn" id="newBtn" type="button">Neue Runde</button>
+            ${wrong.length ? '<button class="btn primary" id="wrongBtn" type="button">Falsche nochmal <span class="keys">(Enter)</span></button>' : ''}
+          </div>
+        </div>`;
+      $('#newBtn').onclick = startScreen;
+      const wrongBtn = $('#wrongBtn');
+      if (wrongBtn) wrongBtn.onclick = () => start(FQ.shuffle(wrong.map((r) => r.id)));
+      if (right === total) confetti();
+    }
+
+    onKey((e) => {
+      if (e.target === dirSel || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (s.phase === 'ask' && /^[1-9]$/.test(e.key)) {
+        const i = Number(e.key) - 1;
+        if (i < s.current.options.length) { e.preventDefault(); choose(i); }
+      } else if (e.key === 'Enter') {
+        if (s.phase === 'feedback') { e.preventDefault(); ask(); }
+        else if (s.phase === 'summary' && $('#wrongBtn')) { e.preventDefault(); $('#wrongBtn').click(); }
+      }
+    });
+
+    startScreen();
   }
 
   // ---------- Hell / Dunkel ----------
