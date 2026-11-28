@@ -38,6 +38,7 @@
   }
 
   function toast(message, isError = false) {
+    document.querySelectorAll('.toast').forEach((old) => old.remove());
     const el = document.createElement('div');
     el.className = 'toast' + (isError ? ' error' : '');
     el.textContent = message;
@@ -85,6 +86,98 @@
     };
   }
 
+  // ---------- Animationen und Dialoge ----------
+
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Eigenes Bestätigungsfenster statt des grauen Browser-Popups.
+  // Gibt ein Promise zurück: true = bestätigt, false = abgebrochen.
+  function confirmDialog({ title, text, confirmLabel = 'OK', danger = false }) {
+    return new Promise((resolve) => {
+      const back = document.createElement('div');
+      back.className = 'modal-backdrop';
+      back.innerHTML = `
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+          ${danger ? '<div class="modal-icon" aria-hidden="true">🗑</div>' : ''}
+          <h2 id="modalTitle">${esc(title)}</h2>
+          <p class="muted">${esc(text)}</p>
+          <div class="row-actions">
+            <span class="spacer"></span>
+            <button class="btn" type="button" data-answer="no">Abbrechen</button>
+            <button class="btn ${danger ? 'danger-solid' : 'primary'}" type="button" data-answer="yes">${esc(confirmLabel)}</button>
+          </div>
+        </div>`;
+      const previousFocus = document.activeElement;
+      const close = (answer) => {
+        document.removeEventListener('keydown', onKey, true);
+        back.classList.add('closing');
+        setTimeout(() => back.remove(), reducedMotion() ? 0 : 180);
+        if (previousFocus && previousFocus.focus) previousFocus.focus();
+        resolve(answer);
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false); }
+        else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); close(true); }
+      };
+      back.addEventListener('click', (e) => {
+        if (e.target === back) return close(false);
+        const btn = e.target.closest('[data-answer]');
+        if (btn) close(btn.dataset.answer === 'yes');
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(back);
+      back.querySelector('[data-answer="no"]').focus();
+    });
+  }
+
+  // Konfetti zum Feiern (ohne Bibliothek, reine CSS-Animation)
+  function confetti(amount = 90) {
+    if (reducedMotion()) return;
+    const colors = ['#0e8a6c', '#f2a93b', '#2bb48f', '#ef6b6b', '#5b8def', '#f7d046'];
+    const layer = document.createElement('div');
+    layer.className = 'confetti';
+    layer.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < amount; i++) {
+      const p = document.createElement('i');
+      p.style.left = `${Math.random() * 100}%`;
+      p.style.background = colors[i % colors.length];
+      p.style.setProperty('--drift', `${(Math.random() - 0.5) * 220}px`);
+      p.style.setProperty('--spin', `${(Math.random() - 0.5) * 1440}deg`);
+      p.style.animationDuration = `${1.6 + Math.random() * 1.4}s`;
+      p.style.animationDelay = `${Math.random() * 0.35}s`;
+      if (i % 3 === 0) p.style.borderRadius = '50%';
+      layer.appendChild(p);
+    }
+    document.body.appendChild(layer);
+    setTimeout(() => layer.remove(), 3600);
+  }
+
+  // Kurzes "Hüpfen", z. B. wenn ein Zähler steigt
+  function bump(el) {
+    if (!el) return;
+    el.classList.remove('bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
+  }
+
+  async function deleteSet(set, tileEl) {
+    const ok = await confirmDialog({
+      title: `„${set.title}“ löschen?`,
+      text: `${set.cards.length === 1 ? 'Die Karte' : `Alle ${set.cards.length} Karten`} und der Lernfortschritt gehen verloren. Das kann nicht rückgängig gemacht werden.`,
+      confirmLabel: 'Löschen',
+      danger: true,
+    });
+    if (!ok) return false;
+    data.sets = data.sets.filter((s) => s !== set);
+    save();
+    if (tileEl && !reducedMotion()) {
+      tileEl.classList.add('removing');
+      await new Promise((r) => setTimeout(r, 320));
+    }
+    toast(`„${set.title}“ gelöscht.`);
+    return true;
+  }
+
   // ---------- Router ----------
 
   function route() {
@@ -101,6 +194,10 @@
     else if (view === 'learn') renderLearn(set);
     else renderHome();
     window.scrollTo(0, 0);
+    // Neue Seite sanft einblenden
+    app.classList.remove('page-enter');
+    void app.offsetWidth;
+    app.classList.add('page-enter');
   }
 
   // ---------- Startseite ----------
@@ -113,7 +210,7 @@
         <h1>Deine Lernsets</h1>
         ${sets.length ? '<a class="btn primary" href="#/new">+ Neues Set</a>' : ''}
       </div>
-      ${sets.length ? `<div class="grid">${sets.map(setTile).join('')}</div>` : `
+      ${sets.length ? `<div class="grid">${sets.map((s, i) => setTile(s, i)).join('')}</div>` : `
         <div class="empty">
           <div class="empty-art" aria-hidden="true"><span></span><span></span></div>
           <p class="big">Noch keine Lernsets</p>
@@ -131,9 +228,7 @@
           <button class="btn" id="exportBtn" type="button" ${sets.length ? '' : 'disabled'}>Sicherung herunterladen</button>
           <label class="btn">Sicherung laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
         </div>
-      </section>
-      ${sets.length ? `<p class="muted small demo-hint">Zum Ausprobieren:
-        <button class="link-btn demo-btn" type="button">Beispiel-Set mit ${DEMO_PAIRS.length} Englisch-Vokabeln hinzufügen</button></p>` : ''}`;
+      </section>`;
 
     app.querySelectorAll('.demo-btn').forEach((btn) => {
       btn.onclick = () => {
@@ -143,6 +238,13 @@
         location.hash = `#/set/${set.id}`;
       };
     });
+    app.querySelectorAll('.tile-del').forEach((btn) => {
+      btn.onclick = async () => {
+        const wrap = btn.closest('.tile-wrap');
+        const set = findSet(wrap.dataset.set);
+        if (set && await deleteSet(set, wrap)) renderHome();
+      };
+    });
     $('#exportBtn').onclick = exportData;
     $('#importFile').onchange = (e) => {
       if (e.target.files[0]) importFile(e.target.files[0]);
@@ -150,13 +252,18 @@
     };
   }
 
-  function setTile(set) {
+  function setTile(set, i) {
     const st = FQ.setStats(set.cards);
-    return `<a class="tile" href="#/set/${esc(set.id)}">
-      <h3>${esc(set.title)}</h3>
-      <p class="muted">${plural(st.total, 'Karte', 'Karten')}${st.total - st.known ? ` · <strong class="due">${st.total - st.known} zu lernen</strong>` : ' · alles gelernt ✓'}</p>
-      ${progressBar(st)}
-    </a>`;
+    return `<div class="tile-wrap" style="--i:${i}" data-set="${esc(set.id)}">
+      <a class="tile" href="#/set/${esc(set.id)}">
+        <h3>${esc(set.title)}</h3>
+        <p class="muted">${plural(st.total, 'Karte', 'Karten')}${st.total - st.known ? ` · <strong class="due">${st.total - st.known} zu lernen</strong>` : ' · alles gelernt ✓'}</p>
+        ${progressBar(st)}
+      </a>
+      <button class="tile-del" type="button" title="Set löschen" aria-label="${esc(set.title)} löschen">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 9zm4 2v8h2v-8h-2zm4 0v8h2v-8h-2z"/></svg>
+      </button>
+    </div>`;
   }
 
   function exportData() {
@@ -196,7 +303,10 @@
       <a class="back" href="#/">‹ Alle Sets</a>
       <div class="page-head">
         <h1>${esc(set.title)}</h1>
-        <a class="btn" href="#/edit/${set.id}">Bearbeiten</a>
+        <div class="row-actions head-actions">
+          <a class="btn" href="#/edit/${set.id}">Bearbeiten</a>
+          <button class="btn danger" id="deleteSetBtn" type="button">Löschen</button>
+        </div>
       </div>
       ${hasCards ? `
       <div class="modes">
@@ -218,9 +328,19 @@
       ${cardGroups(set.cards, fc)}
       ${hasCards ? '<button class="btn subtle" id="resetBtn" type="button">Lernfortschritt zurücksetzen</button>' : ''}`;
 
+    $('#deleteSetBtn').onclick = async () => {
+      if (await deleteSet(set)) location.hash = '#/';
+    };
+
     const resetBtn = $('#resetBtn');
-    if (resetBtn) resetBtn.onclick = () => {
-      if (!confirm('Lernfortschritt für dieses Set wirklich zurücksetzen? Alle Karten gelten dann wieder als neu, auch die Stapel „Kann ich“ und „Noch lernen“.')) return;
+    if (resetBtn) resetBtn.onclick = async () => {
+      const ok = await confirmDialog({
+        title: 'Lernfortschritt zurücksetzen?',
+        text: 'Alle Karten gelten dann wieder als neu, auch die Stapel „Kann ich“ und „Noch lernen“.',
+        confirmLabel: 'Zurücksetzen',
+        danger: true,
+      });
+      if (!ok) return;
       set.cards.forEach((c) => { c.progress = null; c.flash = null; });
       touch(set);
       renderSet(set);
@@ -258,14 +378,30 @@
       <label class="field"><span>Titel</span>
         <input id="title" maxlength="120" placeholder="z. B. Englisch Unit 3" value="${esc(set ? set.title : '')}">
       </label>
-      <details class="import">
-        <summary>Ganze Liste einfügen</summary>
-        <p class="muted">Eine Karte pro Zeile. Trenne Begriff und Definition mit Tabulator, Semikolon oder einem
-          Bindestrich mit Leerzeichen, z. B. <code>das Haus - the house</code>. Zwei Spalten aus Excel oder Word
-          kannst du direkt hineinkopieren.</p>
-        <textarea id="bulk" rows="6" placeholder="das Haus - the house&#10;der Hund; the dog"></textarea>
-        <button class="btn" id="bulkBtn" type="button">Karten übernehmen</button>
+      <details class="import" id="importBox" ${isNew ? 'open' : ''}>
+        <summary>Vokabeln einfügen</summary>
+        <div class="tabs" role="tablist">
+          <button class="tab active" type="button" role="tab" data-mode="one" aria-selected="true">Ein Text</button>
+          <button class="tab" type="button" role="tab" data-mode="two" aria-selected="false">Zwei Spalten getrennt</button>
+        </div>
+        <div class="tab-pane" data-pane="one">
+          <p class="muted small">Kopierten Text hier einfügen (Ctrl+V), z. B. mit PowerToys Text Extractor (<kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>)
+            von einem Arbeitsblatt. Free Quiz erkennt beide Formate: eine Karte pro Zeile wie <code>boss - Chef</code>,
+            oder erst alle Begriffe und danach alle Definitionen.</p>
+          <textarea id="bulk" rows="6" placeholder="boss&#10;brush&#10;…&#10;Chef&#10;bürsten&#10;…"></textarea>
+          <button class="btn" id="bulkBtn" type="button">Vorschau anzeigen</button>
+        </div>
+        <div class="tab-pane" data-pane="two" hidden>
+          <p class="muted small">Am zuverlässigsten: Markiere mit <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> zuerst nur die Spalte
+            mit den Begriffen und füge sie links ein, dann die Spalte mit den Definitionen rechts. Eine Zeile pro Vokabel.</p>
+          <div class="two-cols">
+            <label><span>Begriffe</span><textarea id="colTerms" rows="8" placeholder="boss&#10;brush&#10;…"></textarea></label>
+            <label><span>Definitionen</span><textarea id="colDefs" rows="8" placeholder="Chef&#10;bürsten&#10;…"></textarea></label>
+          </div>
+          <button class="btn" id="colsBtn" type="button">Vorschau anzeigen</button>
+        </div>
       </details>
+      <section id="preview" class="preview" hidden></section>
       <div class="edit-head"><span></span><span>Begriff</span><span>Definition</span><span></span></div>
       <div id="rows"></div>
       <button class="btn add" id="addRow" type="button">+ Karte hinzufügen</button>
@@ -294,6 +430,7 @@
         <textarea class="term" rows="1" placeholder="Begriff" aria-label="Begriff">${esc(card.term)}</textarea>
         <textarea class="def" rows="1" placeholder="Definition" aria-label="Definition">${esc(card.definition)}</textarea>
         <button class="icon-btn del" type="button" title="Karte entfernen" aria-label="Karte entfernen">✕</button>`;
+      if (focus) div.classList.add('row-new'); // von Hand hinzugefügt -> reinschieben
       rows.appendChild(div);
       renumber();
       div.querySelectorAll('textarea').forEach(autoGrow);
@@ -318,9 +455,13 @@
       const del = e.target.closest('.del');
       if (!del) return;
       const row = del.closest('.edit-row');
-      if (rows.children.length > 1) row.remove();
-      else row.querySelectorAll('textarea').forEach((t) => { t.value = ''; autoGrow(t); });
-      renumber();
+      if (row.classList.contains('row-out')) return;
+      if (rows.children.length > 1) {
+        row.classList.add('row-out');
+        setTimeout(() => { row.remove(); renumber(); }, reducedMotion() ? 0 : 220);
+      } else {
+        row.querySelectorAll('textarea').forEach((t) => { t.value = ''; autoGrow(t); });
+      }
     });
     rows.addEventListener('keydown', (e) => {
       if (e.key === 'Tab' && !e.shiftKey && e.target.classList.contains('def')
@@ -332,19 +473,210 @@
 
     $('#addRow').onclick = () => addRow({}, true);
 
-    $('#bulkBtn').onclick = () => {
-      const { cards, skipped } = FQ.parseImport($('#bulk').value);
-      if (!cards.length) {
-        toast('Keine Karten erkannt. Ist zwischen Begriff und Definition ein Trennzeichen?', true);
+    // ----- Vokabeln einfügen: erkennen, Vorschau, korrigieren -----
+
+    const importBox = $('#importBox');
+    const preview = $('#preview');
+    let pv = null; // { terms: [], defs: [], fromBlock: bool }
+
+    importBox.querySelectorAll('.tab').forEach((tab) => {
+      tab.onclick = () => {
+        importBox.querySelectorAll('.tab').forEach((t) => {
+          t.classList.toggle('active', t === tab);
+          t.setAttribute('aria-selected', t === tab);
+        });
+        importBox.querySelectorAll('.tab-pane').forEach((p) => { p.hidden = p.dataset.pane !== tab.dataset.mode; });
+      };
+    });
+
+    function analyzeText(text) {
+      if (!text.trim()) {
+        toast('Zuerst Text einfügen.', true);
         return;
       }
+      if (FQ.looksLikeBlocks(text)) {
+        const { terms, defs } = FQ.splitBlocks(text);
+        openPreview(terms, defs, true);
+        return;
+      }
+      const { cards, skipped } = FQ.parseImport(text);
+      if (!cards.length) {
+        toast('Keine Vokabeln erkannt.', true);
+        return;
+      }
+      openPreview(cards.map((c) => c.term), cards.map((c) => c.definition), false);
+      if (skipped.length) toast(`Zeile ${skipped.join(', ')} ohne Trennzeichen, bitte prüfen.`, true);
+    }
+
+    $('#bulkBtn').onclick = () => analyzeText($('#bulk').value);
+    // Direkt nach dem Einfügen automatisch die Vorschau zeigen
+    $('#bulk').addEventListener('paste', () => setTimeout(() => analyzeText($('#bulk').value), 0));
+
+    $('#colsBtn').onclick = () => {
+      const terms = FQ.cleanLines($('#colTerms').value);
+      const defs = FQ.cleanLines($('#colDefs').value);
+      if (!terms.length || !defs.length) {
+        toast('Bitte beide Spalten ausfüllen.', true);
+        return;
+      }
+      openPreview(terms, defs, false);
+    };
+
+    // Ctrl+V irgendwo auf der Seite (nicht in einem Feld) = Text einfügen
+    const onPaste = (e) => {
+      const el = document.activeElement;
+      const tag = el && el.tagName;
+      // Im Titelfeld nur einzeiliger Text; eine ganze Liste geht in den Import
+      if ((tag === 'INPUT' || tag === 'TEXTAREA') && !(el.id === 'title')) return;
+      const text = e.clipboardData && e.clipboardData.getData('text');
+      if (!text || FQ.cleanLines(text).length < 2) return;
+      e.preventDefault();
+      importBox.open = true;
+      importBox.querySelector('.tab[data-mode="one"]').click();
+      $('#bulk').value = text;
+      analyzeText(text);
+    };
+    document.addEventListener('paste', onPaste);
+    cleanup.push(() => document.removeEventListener('paste', onPaste));
+
+    function openPreview(terms, defs, fromBlock) {
+      pv = { terms: terms.slice(), defs: defs.slice(), fromBlock };
+      renderPreview();
+      preview.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function closePreview() {
+      pv = null;
+      preview.hidden = true;
+      preview.innerHTML = '';
+    }
+
+    function previewCell(col, i, value, cont) {
+      return `<div class="pv-cell${cont ? ' cont' : ''}">
+        <input data-col="${col}" data-i="${i}" value="${esc(value)}" aria-label="${col === 'terms' ? 'Begriff' : 'Definition'} ${i + 1}"
+          ${cont ? 'title="Gehört vermutlich zur Zeile darüber"' : ''}>
+        <span class="pv-tools">
+          ${i > 0 ? `<button class="mini${cont ? ' suggest' : ''}" type="button" data-act="merge" data-col="${col}" data-i="${i}" title="Mit der Zeile darüber verbinden">⤒</button>` : ''}
+          <button class="mini" type="button" data-act="insert" data-col="${col}" data-i="${i}" title="Leere Zeile davor einfügen (der Rest rutscht nach unten)">＋</button>
+          <button class="mini" type="button" data-act="remove" data-col="${col}" data-i="${i}" title="Zeile löschen (der Rest rutscht nach oben)">✕</button>
+        </span>
+      </div>`;
+    }
+
+    function rowClass(r) {
+      if (r.term && r.def) return '';
+      return r.term || r.def ? 'incomplete' : 'empty';
+    }
+
+    function previewStatus() {
+      const rows = FQ.columnPairs(pv.terms, pv.defs);
+      return {
+        rows,
+        complete: rows.filter((r) => r.term && r.def).length,
+        incomplete: rows.filter((r) => !!r.term !== !!r.def).length,
+        nTerms: pv.terms.filter((t) => t.trim()).length,
+        nDefs: pv.defs.filter((d) => d.trim()).length,
+      };
+    }
+
+    function renderPreview() {
+      const st = previewStatus();
+      const hasCont = st.rows.some((r) => r.termCont || r.defCont);
+      preview.hidden = false;
+      preview.innerHTML = `
+        <div class="pv-head">
+          <h2>Vorschau</h2>
+          <p class="muted">Prüfe, ob Begriff und Definition jeweils zusammenpassen. Tippfehler kannst du direkt im Feld korrigieren.</p>
+          <p class="pv-count" id="pvCount"></p>
+          ${hasCont ? '<p class="pv-hint"><span class="swatch"></span><span>Orange Zeilen gehören vermutlich zur Zeile darüber. Mit <b>⤒</b> verbindest du sie.</span></p>' : ''}
+          ${pv.fromBlock ? `
+            <div class="pv-boundary">
+              <span class="muted small">Grenze zwischen Begriffen und Definitionen verschieben:</span>
+              <button class="btn small" type="button" data-act="bound" data-dir="-1">◀ eine Zeile früher</button>
+              <button class="btn small" type="button" data-act="bound" data-dir="1">eine Zeile später ▶</button>
+            </div>` : ''}
+        </div>
+        <div class="pv-table">
+          <div class="pv-row pv-labels"><span></span><span>Begriff</span><span></span><span>Definition</span></div>
+          ${st.rows.map((r, i) => `
+            <div class="pv-row ${rowClass(r)}" data-row="${i}">
+              <span class="num">${i + 1}</span>
+              ${previewCell('terms', i, r.term, r.termCont)}
+              <button class="icon-btn swap" type="button" data-act="swap" data-i="${i}" title="Begriff und Definition tauschen">⇄</button>
+              ${previewCell('defs', i, r.def, r.defCont)}
+            </div>`).join('')}
+        </div>
+        <div class="pv-actions">
+          <span class="muted small" id="pvSkip"></span>
+          <span class="spacer"></span>
+          <button class="btn" type="button" data-act="cancel">Abbrechen</button>
+          <button class="btn primary" type="button" data-act="apply" id="pvApply"></button>
+        </div>`;
+      updatePreviewStatus(st);
+    }
+
+    // Zähler und Knopf aktualisieren, ohne alles neu zu zeichnen (Fokus bleibt im Feld)
+    function updatePreviewStatus(st = previewStatus()) {
+      const count = $('#pvCount');
+      if (st.nTerms === st.nDefs) {
+        count.className = 'pv-count ok';
+        count.textContent = `✓ ${st.nTerms} Begriffe und ${st.nDefs} Definitionen, die Anzahl passt.`;
+      } else {
+        count.className = 'pv-count warn';
+        count.textContent = `⚠ ${st.nTerms} Begriffe, aber ${st.nDefs} Definitionen. Irgendwo ist eine Zeile verrutscht.`;
+      }
+      $('#pvSkip').textContent = st.incomplete
+        ? `${plural(st.incomplete, 'unvollständige Zeile wird', 'unvollständige Zeilen werden')} übersprungen`
+        : '';
+      const apply = $('#pvApply');
+      apply.textContent = `${plural(st.complete, 'Karte', 'Karten')} übernehmen`;
+      apply.disabled = st.complete === 0;
+      preview.querySelectorAll('.pv-row[data-row]').forEach((rowEl) => {
+        const r = st.rows[+rowEl.dataset.row];
+        if (r) rowEl.className = `pv-row ${rowClass(r)}`;
+      });
+    }
+
+    preview.addEventListener('input', (e) => {
+      const input = e.target.closest('input[data-col]');
+      if (!input || !pv) return;
+      const col = pv[input.dataset.col];
+      const i = +input.dataset.i;
+      while (col.length <= i) col.push('');
+      col[i] = input.value;
+      updatePreviewStatus();
+    });
+
+    preview.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn || !pv) return;
+      const { act, col } = btn.dataset;
+      const i = +btn.dataset.i;
+      if (act === 'merge') pv[col] = FQ.mergeLine(pv[col], i);
+      else if (act === 'insert') pv[col] = FQ.insertLine(pv[col], i);
+      else if (act === 'remove') pv[col] = FQ.removeLine(pv[col], i);
+      else if (act === 'swap') Object.assign(pv, FQ.swapPair(pv.terms, pv.defs, i));
+      else if (act === 'bound') Object.assign(pv, FQ.shiftBoundary(pv.terms, pv.defs, +btn.dataset.dir));
+      else if (act === 'cancel') return closePreview();
+      else if (act === 'apply') return applyPreview();
+      const y = window.scrollY;
+      renderPreview();
+      window.scrollTo(0, y); // Position halten, damit man weiterarbeiten kann
+    });
+
+    function applyPreview() {
+      const cards = FQ.pairsToCards(pv.terms, pv.defs);
+      if (!cards.length) return;
       [...rows.children].filter(isEmptyRow).forEach((r) => r.remove());
       cards.forEach((c) => addRow(c));
+      closePreview();
       $('#bulk').value = '';
-      $('.import').open = false;
-      toast(`${plural(cards.length, 'Karte', 'Karten')} übernommen`
-        + (skipped.length ? `, Zeile ${skipped.join(', ')} übersprungen.` : '.'), skipped.length > 0);
-    };
+      $('#colTerms').value = '';
+      $('#colDefs').value = '';
+      importBox.open = false;
+      toast(`${plural(cards.length, 'Karte', 'Karten')} übernommen. Vergiss nicht zu speichern.`);
+      rows.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
 
     $('#saveBtn').onclick = () => {
       const title = $('#title').value.trim() || 'Ohne Titel';
@@ -398,12 +730,8 @@
     };
 
     const deleteBtn = $('#deleteBtn');
-    if (deleteBtn) deleteBtn.onclick = () => {
-      if (!confirm(`„${set.title}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`)) return;
-      data.sets = data.sets.filter((s) => s !== set);
-      save();
-      toast('Set gelöscht.');
-      location.hash = '#/';
+    if (deleteBtn) deleteBtn.onclick = async () => {
+      if (await deleteSet(set)) location.hash = '#/';
     };
   }
 
@@ -486,7 +814,10 @@
           <div class="swipe-tag left" aria-hidden="true">Noch lernen</div>
           <div class="swipe-tag right" aria-hidden="true">Kann ich</div>
         </div>
-        <p class="muted center small">Antippen oder Leertaste: umdrehen · Wischen oder ← →: einordnen</p>
+        <p class="muted center small">
+          <span class="hint-desktop">Klicken oder Leertaste: umdrehen · Ziehen oder ← →: einordnen</span>
+          <span class="hint-touch">Antippen: umdrehen · Nach links/rechts wischen: einordnen</span>
+        </p>
         <div class="fc-sort">
           <button class="sort-btn learning" id="learnBtn" type="button"><span class="count" id="learnCount">0</span>Noch lernen</button>
           <button class="icon-btn undo" id="undoBtn" type="button" title="Rückgängig (Rücktaste)" aria-label="Rückgängig">↶</button>
@@ -609,6 +940,12 @@
         resetCard();
         busy = false;
         show();
+        bump($(status === 'known' ? '#knownCount' : '#learnCount'));
+        const next = $('#card');
+        if (next) {
+          next.classList.add('enter'); // nächste Karte "ploppt" rein
+          next.addEventListener('animationend', () => next.classList.remove('enter'), { once: true });
+        }
       }, 260);
     }
 
@@ -662,6 +999,7 @@
       if (restartBtn) restartBtn.onclick = () => start(allIds());
       const nextBtn = $('#nextRoundBtn');
       if (nextBtn) nextBtn.onclick = nextRound;
+      if (done) confetti();
     }
 
     function nextRound() {
@@ -757,13 +1095,13 @@
       };
       s.phase = 'ask';
 
-      stage.className = 'stage';
+      stage.className = 'stage q-enter';
       stage.innerHTML = `
         <div class="question">
           <span class="label">${showTerm ? 'Begriff' : 'Definition'}</span>
           <div class="prompt">${esc(prompt)}</div>
         </div>
-        <p class="muted small">Tippe die ${s.current.answerLabel} ein</p>
+        <p class="muted small">Tippe ${s.current.answerLabel === 'Begriff' ? 'den Begriff' : 'die Definition'} ein</p>
         <input id="answer" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Deine Antwort">
         <div class="row-actions">
           <button class="btn subtle" id="dontKnow" type="button">Weiß ich nicht</button>
@@ -885,6 +1223,7 @@
         </div>`;
       const againBtn = $('#againBtn');
       if (againBtn) againBtn.onclick = startRound;
+      if (!open || right === total) confetti();
       const repeatBtn = $('#repeatBtn');
       if (repeatBtn) repeatBtn.onclick = repeatAll;
     }
@@ -916,6 +1255,24 @@
 
     startRound();
   }
+
+  // ---------- Hell / Dunkel ----------
+
+  const themeBtn = document.getElementById('themeBtn');
+  function updateThemeButton() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    themeBtn.title = dark ? 'Zu hellem Design wechseln' : 'Zu dunklem Design wechseln';
+  }
+  themeBtn.onclick = () => {
+    const root = document.documentElement;
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.classList.add('theme-switching'); // Farben weich überblenden
+    root.dataset.theme = next;
+    try { localStorage.setItem('free-quiz:theme', next); } catch (e) { /* egal */ }
+    updateThemeButton();
+    setTimeout(() => root.classList.remove('theme-switching'), 400);
+  };
+  updateThemeButton();
 
   // ---------- Start ----------
 

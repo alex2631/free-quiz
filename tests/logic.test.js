@@ -167,3 +167,55 @@ test('sanitizeImport behält gültige Karteikarten-Stapel', () => {
   assert.equal(set.cards[0].flash, 'known');
   assert.equal(set.cards[1].flash, null);
 });
+
+// ---------- Import aus zwei Spalten (Text aus PowerToys Text Extractor) ----------
+
+const fs = require('node:fs');
+const path = require('node:path');
+const extractorText = fs.readFileSync(path.join(__dirname, 'fixtures', 'text-extractor.txt'), 'utf8');
+
+test('looksLikeBlocks erkennt "erst Begriffe, dann Definitionen"', () => {
+  assert.equal(FQ.looksLikeBlocks(extractorText), true);
+  assert.equal(FQ.looksLikeBlocks('das Haus - the house\nder Hund; the dog'), false);
+});
+
+test('splitBlocks teilt in der Mitte und ignoriert Leerzeilen', () => {
+  const { terms, defs } = FQ.splitBlocks(extractorText);
+  assert.equal(terms.length, 46);
+  assert.equal(defs.length, 45);
+  assert.equal(terms[0], 'boss');
+  assert.equal(terms[45], 'burst');
+  assert.equal(defs[0], 'Chef');
+});
+
+test('columnPairs markiert die vermutliche Fortsetzungszeile', () => {
+  const { terms, defs } = FQ.splitBlocks(extractorText);
+  const rows = FQ.columnPairs(terms, defs);
+  const flagged = rows.map((r, i) => (r.termCont ? i : -1)).filter((i) => i >= 0);
+  assert.deepEqual(flagged.map((i) => terms[i]), ['manner']);
+});
+
+test('mit Verbinden und Tauschen wird der Beispieltext komplett richtig', () => {
+  let { terms, defs } = FQ.splitBlocks(extractorText);
+  terms = FQ.mergeLine(terms, terms.indexOf('manner'));
+  ({ terms, defs } = FQ.swapPair(terms, defs, terms.indexOf('aktuell')));
+  const cards = FQ.pairsToCards(terms, defs);
+  assert.equal(cards.length, 45);
+  const byTerm = Object.fromEntries(cards.map((c) => [c.term, c.definition]));
+  assert.equal(byTerm.boss, 'Chef');
+  assert.equal(byTerm['recent, topical'], 'aktuell');
+  assert.equal(byTerm['species; way to do sth; manner'], 'Art');
+  assert.equal(byTerm['as good as gold'], 'sehr brav');
+  assert.equal(byTerm.burst, 'explodieren, platzen');
+});
+
+test('Spaltenwerkzeuge: löschen, einfügen, Grenze verschieben', () => {
+  assert.deepEqual(FQ.removeLine(['a', 'b', 'c'], 1), ['a', 'c']);
+  assert.deepEqual(FQ.insertLine(['a', 'b'], 1), ['a', '', 'b']);
+  assert.deepEqual(FQ.insertLine(['a'], 3), ['a', '', '', '']);
+  assert.deepEqual(FQ.mergeLine(['a', 'b'], 0), ['a', 'b']);
+  assert.deepEqual(FQ.shiftBoundary(['a', 'b'], ['c'], -1), { terms: ['a'], defs: ['b', 'c'] });
+  assert.deepEqual(FQ.shiftBoundary(['a'], ['b', 'c'], 1), { terms: ['a', 'b'], defs: ['c'] });
+  assert.deepEqual(FQ.swapPair(['a'], [], 1), { terms: ['a', ''], defs: ['', ''] });
+  assert.deepEqual(FQ.pairsToCards(['a', 'b', ''], ['1', '', '3']), [{ term: 'a', definition: '1' }]);
+});

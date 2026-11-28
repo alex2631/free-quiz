@@ -12,9 +12,13 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 
 ## Funktionen
 
-- **Lernsets** anlegen, bearbeiten, löschen
-- **Ganze Liste einfügen**: eine Karte pro Zeile, getrennt durch Tabulator, `;` oder ` - `
-  (zwei Spalten aus Excel/Word direkt hineinkopieren)
+- **Lernsets** anlegen, bearbeiten, löschen (Papierkorb auf der Kachel oder „Löschen“ in der Set-Übersicht, mit Bestätigung)
+- **Vokabeln einfügen** (Ctrl+V, z. B. nach PowerToys Text Extractor mit Win+Shift+T)
+  - erkennt „eine Karte pro Zeile“ (`boss - Chef`, Tabulator, `;`) und „erst alle Begriffe, dann alle Definitionen“
+  - Vorschau vor dem Übernehmen: Zeilen verbinden, löschen, einfügen, Begriff/Definition tauschen,
+    Grenze zwischen den Blöcken verschieben, Tippfehler direkt korrigieren
+  - warnt, wenn die Anzahl Begriffe und Definitionen nicht passt, und markiert vermutliche Fortsetzungszeilen
+  - Modus „Zwei Spalten getrennt“: Begriffe und Definitionen in zwei Feldern einfügen
 - **Karteikarten**: umdrehen (Antippen/Leertaste), dann einordnen
   - nach rechts wischen (oder →): **Kann ich**, nach links (oder ←): **Noch lernen**
   - beide Stapel werden gespeichert und in der Set-Übersicht getrennt angezeigt
@@ -27,6 +31,9 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
   - mehrere richtige Antworten mit `/` trennen: `fast / quick`
   - wenn alles gekonnt ist: „Alles nochmal abfragen“, z. B. vor dem Test
 - **Beispiel-Set** mit 30 Englisch-Vokabeln zum Ausprobieren
+
+- **Animationen**: Seiten und Kacheln gleiten rein, Buttons reagieren auf Maus und Klick, Karten ploppen rein,
+  falsche Antworten wackeln, Konfetti wenn alles sitzt (aus, wenn im System „Bewegung reduzieren“ eingestellt ist)
 
 ## Aufbau
 

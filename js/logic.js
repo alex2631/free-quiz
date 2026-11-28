@@ -48,6 +48,94 @@
     return { cards, skipped };
   }
 
+  // ---------- Import aus zwei Spalten ----------
+  // Texterkennung (z. B. PowerToys Text Extractor, Win+Shift+T) liest eine
+  // Tabelle Spalte für Spalte: erst alle Begriffe, dann alle Definitionen.
+
+  function cleanLines(text) {
+    return String(text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  }
+
+  // Kein Trennzeichen in den meisten Zeilen -> wahrscheinlich zwei Blöcke
+  function looksLikeBlocks(text) {
+    const lines = cleanLines(text);
+    if (lines.length < 2) return false;
+    const withSep = lines.filter((l) => SEPARATORS.some((s) => l.includes(s))).length;
+    return withSep < lines.length / 2;
+  }
+
+  // Erste Hälfte = Begriffe, zweite Hälfte = Definitionen.
+  // Die Grenze kann man in der Vorschau verschieben.
+  function splitBlocks(text) {
+    const lines = cleanLines(text);
+    const mid = Math.ceil(lines.length / 2);
+    return { terms: lines.slice(0, mid), defs: lines.slice(mid) };
+  }
+
+  // Endet eine Zeile so, ist die nächste vermutlich ihre Fortsetzung
+  const CONTINUES = /[;,:/(–-]$/;
+
+  function columnPairs(terms, defs) {
+    const rows = [];
+    const n = Math.max(terms.length, defs.length);
+    const cont = (col, i) => i > 0 && !!(col[i] || '').trim() && CONTINUES.test((col[i - 1] || '').trim());
+    for (let i = 0; i < n; i++) {
+      rows.push({
+        term: (terms[i] || '').trim(),
+        def: (defs[i] || '').trim(),
+        termCont: cont(terms, i),
+        defCont: cont(defs, i),
+      });
+    }
+    return rows;
+  }
+
+  // Zeile i mit der Zeile darüber verbinden
+  function mergeLine(col, i) {
+    const out = col.slice();
+    if (i <= 0 || i >= out.length) return out;
+    out.splice(i - 1, 2, `${out[i - 1]} ${out[i]}`.trim());
+    return out;
+  }
+
+  function removeLine(col, i) {
+    const out = col.slice();
+    out.splice(i, 1);
+    return out;
+  }
+
+  // Leere Zeile an Stelle i einfügen, der Rest rutscht nach unten
+  function insertLine(col, i) {
+    const out = col.slice();
+    while (out.length < i) out.push('');
+    out.splice(i, 0, '');
+    return out;
+  }
+
+  function swapPair(terms, defs, i) {
+    const t = terms.slice();
+    const d = defs.slice();
+    while (t.length <= i) t.push('');
+    while (d.length <= i) d.push('');
+    [t[i], d[i]] = [d[i], t[i]];
+    return { terms: t, defs: d };
+  }
+
+  // dir -1: letzter Begriff wird erste Definition; +1: erste Definition wird letzter Begriff
+  function shiftBoundary(terms, defs, dir) {
+    const t = terms.slice();
+    const d = defs.slice();
+    if (dir < 0 && t.length) d.unshift(t.pop());
+    if (dir > 0 && d.length) t.push(d.shift());
+    return { terms: t, defs: d };
+  }
+
+  function pairsToCards(terms, defs) {
+    return columnPairs(terms, defs)
+      .filter((r) => r.term && r.def)
+      .map((r) => ({ term: r.term, definition: r.def }));
+  }
+
   // ---------- Antworten prüfen ----------
 
   function normalize(s) {
@@ -247,6 +335,8 @@
   const api = {
     uid, shuffle, parseImport, normalize, levenshtein, checkAnswer,
     isKnown, applyResult, pickSession, setStats, validProgress, sanitizeImport,
+    cleanLines, looksLikeBlocks, splitBlocks, columnPairs, mergeLine, removeLine,
+    insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,
     flashRoundDone, flashAllKnown, flashNextRound,
   };
