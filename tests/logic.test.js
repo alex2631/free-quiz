@@ -250,3 +250,28 @@ test('mcSession mischt und begrenzt die Anzahl', () => {
   assert.equal(new Set(ten).size, 10);
   assert.equal(FQ.mcSession(cards.slice(0, 5), { size: 10 }).length, 5);
 });
+
+test('shareSetData verschickt nur Begriffe und Definitionen, ohne Fortschritt', () => {
+  const set = {
+    id: 'set12345', title: 'Englisch Unit 3', created: 1, updated: 2,
+    cards: [
+      { id: 'card1111', term: 'boss', definition: 'Chef', progress: { known: true, seen: 3 }, flash: 'known' },
+      { id: 'card2222', term: 'wall', definition: 'Wand', progress: null, flash: 'learning' },
+    ],
+  };
+  const payload = FQ.shareSetData(set);
+  assert.deepEqual(payload.sets, [{ title: 'Englisch Unit 3', cards: [
+    { term: 'boss', definition: 'Chef' }, { term: 'wall', definition: 'Wand' },
+  ] }]);
+  const [loaded] = FQ.sanitizeImport(JSON.parse(JSON.stringify(payload)), ['set12345']);
+  assert.equal(loaded.title, 'Englisch Unit 3');
+  assert.equal(loaded.cards.length, 2);
+  loaded.cards.forEach((c) => { assert.equal(c.progress, null); assert.equal(c.flash, null); });
+});
+
+test('fileSlug macht aus dem Titel einen Dateinamen', () => {
+  assert.equal(FQ.fileSlug('Englisch Unit 3!'), 'englisch-unit-3');
+  assert.equal(FQ.fileSlug('Französisch: Übungen'), 'franzoesisch-uebungen');
+  assert.equal(FQ.fileSlug('Café'), 'cafe');
+  assert.equal(FQ.fileSlug('???'), 'lernset');
+});

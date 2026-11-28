@@ -223,12 +223,14 @@
           </div>
         </div>`}
       <section class="backup">
-        <h2>Sicherung</h2>
+        <h2>Sicherung und geteilte Sets</h2>
         <p class="muted">Deine Sets werden nur in diesem Browser gespeichert. Lade ab und zu eine Sicherung herunter.
           Damit kannst du sie auch auf ein anderes Gerät übertragen.</p>
+        <p class="muted">Hat dir jemand ein Set geschickt? Lade die Datei mit „Datei laden“.
+          Ein Set verschickst du auf seiner Seite mit „Teilen“.</p>
         <div class="row-actions">
           <button class="btn" id="exportBtn" type="button" ${sets.length ? '' : 'disabled'}>Sicherung herunterladen</button>
-          <label class="btn">Sicherung laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
+          <label class="btn">Datei laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
         </div>
       </section>`;
 
@@ -268,16 +270,39 @@
     </div>`;
   }
 
-  function exportData() {
-    const payload = { app: 'free-quiz', version: 1, exported: new Date().toISOString(), sets: data.sets };
+  function downloadJson(payload, filename) {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `free-quiz-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  // Ein Set ohne Lernfortschritt verschicken. Am Handy über das Teilen-Menü,
+  // sonst als Datei zum Herunterladen.
+  async function shareSet(set) {
+    const payload = FQ.shareSetData(set);
+    const filename = `${FQ.fileSlug(set.title)}.free-quiz.json`;
+    const text = JSON.stringify(payload, null, 2);
+    try {
+      const file = new File([text], filename, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: set.title, text: `Lernset „${set.title}“ für Free Quiz` });
+        return;
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return; // Teilen abgebrochen
+    }
+    downloadJson(payload, filename);
+    toast('Set heruntergeladen, ohne deinen Fortschritt. Schick die Datei weiter.');
+  }
+
+  function exportData() {
+    const payload = { app: 'free-quiz', version: 1, exported: new Date().toISOString(), sets: data.sets };
+    downloadJson(payload, `free-quiz-sicherung-${new Date().toISOString().slice(0, 10)}.json`);
   }
 
   async function importFile(file) {
@@ -287,10 +312,10 @@
       if (!sets.length) throw new Error('Die Datei enthält keine Sets.');
       data.sets.push(...sets);
       save();
-      toast(`${plural(sets.length, 'Set', 'Sets')} geladen.`);
+      toast(sets.length === 1 ? `Set „${sets[0].title}“ geladen.` : `${plural(sets.length, 'Set', 'Sets')} geladen.`);
       renderHome();
     } catch (err) {
-      toast(err instanceof SyntaxError ? 'Diese Datei ist keine gültige Sicherung.' : err.message, true);
+      toast(err instanceof SyntaxError ? 'Diese Datei ist keine gültige Free-Quiz-Datei.' : err.message, true);
     }
   }
 
@@ -307,6 +332,7 @@
         <h1>${esc(set.title)}</h1>
         <div class="row-actions head-actions">
           <a class="btn" href="#/edit/${set.id}">Bearbeiten</a>
+          ${hasCards ? '<button class="btn" id="shareBtn" type="button">Teilen</button>' : ''}
           <button class="btn danger" id="deleteSetBtn" type="button">Löschen</button>
         </div>
       </div>
@@ -338,6 +364,8 @@
     $('#deleteSetBtn').onclick = async () => {
       if (await deleteSet(set)) location.hash = '#/';
     };
+    const shareBtn = $('#shareBtn');
+    if (shareBtn) shareBtn.onclick = () => shareSet(set);
 
     const resetBtn = $('#resetBtn');
     if (resetBtn) resetBtn.onclick = async () => {
@@ -1044,7 +1072,7 @@
 
     const s = {
       queue: [], roundIds: [], firstTry: new Map(),
-      current: null, phase: 'ask', undo: null, timer: null,
+      current: null, phase: 'ask', undo: null, timer: null, size: 10,
     };
     cleanup.push(() => clearTimeout(s.timer));
 
@@ -1072,8 +1100,35 @@
       dirSel.blur();
     };
 
+    // Vor dem Start: wie viele Karten pro Runde?
+    function startScreen() {
+      const open = set.cards.filter((c) => !FQ.isKnown(c)).length;
+      if (open <= 10) return startRound();
+      s.phase = 'start';
+      $('#roundBar').style.width = '0%';
+      const sizes = [10, 20].filter((x) => x < open);
+      stage.className = 'stage q-enter';
+      stage.innerHTML = `
+        <div class="mc-start">
+          <h2>Lernen</h2>
+          <p class="muted">${open} von ${plural(set.cards.length, 'Karte', 'Karten')} sind noch zu lernen.
+            Gekonnte Karten kommen nicht mehr dran.</p>
+          <p class="mc-size-label">Wie viele Karten pro Runde?</p>
+          <div class="row-actions center">
+            ${sizes.map((x) => `<button class="btn${x === 10 ? ' primary' : ''}" type="button" data-size="${x}">${x}</button>`).join('')}
+            <button class="btn" type="button" data-size="0">Alle ${open}</button>
+          </div>
+        </div>`;
+      stage.querySelectorAll('[data-size]').forEach((b) => {
+        b.onclick = () => {
+          s.size = Number(b.dataset.size) || Infinity;
+          startRound();
+        };
+      });
+    }
+
     function startRound() {
-      s.queue = FQ.pickSession(set.cards, { size: 10 });
+      s.queue = FQ.pickSession(set.cards, { size: s.size });
       s.roundIds = [...s.queue];
       s.firstTry = new Map();
       if (!s.queue.length) return allDone();
@@ -1197,7 +1252,7 @@
     function repeatAll() {
       set.cards.forEach((c) => { if (c.progress) c.progress.known = false; });
       touch(set);
-      startRound();
+      startScreen();
     }
 
     function summary() {
@@ -1260,7 +1315,7 @@
       else if (s.phase === 'summary' && $('#againBtn')) { e.preventDefault(); startRound(); }
     });
 
-    startRound();
+    startScreen();
   }
 
   // ---------- Multiple Choice (eigener Modus, ändert den Lernfortschritt nicht) ----------

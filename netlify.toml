@@ -1,0 +1,4 @@
+# Netlify: statische Seite ohne Build-Schritt
+[build]
+  publish = "."
+  command = ""

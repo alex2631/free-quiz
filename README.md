@@ -24,7 +24,7 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
   - beide Stapel werden gespeichert und in der Set-Übersicht getrennt angezeigt
   - nach jeder Runde kommen nur die „Noch lernen“-Karten nochmal, bis alle sitzen
   - Rückgängig (↶ oder Rücktaste), mischen, Seiten tauschen
-- **Lernen**: Runden mit bis zu 10 Karten, Antwort wird eingetippt
+- **Lernen**: Antwort wird eingetippt, Runden mit 10, 20 oder allen offenen Karten (Auswahl beim Start)
   - beim ersten Versuch richtig = **gekonnt**, kommt nicht mehr dran (praktisch bei vielen Vokabeln)
   - falsche Karten kommen in derselben Runde nochmal und in der nächsten Runde zuerst
   - erkennt kleine Tippfehler („Fast!“) und erlaubt „Ich hatte recht“
@@ -34,6 +34,9 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
   - falsche Antworten kommen aus demselben Set
   - 10, 20 oder alle Fragen; am Ende „Falsche nochmal“
   - zählt nicht zum Lernfortschritt, man kann beliebig oft üben
+- **Set teilen**: Knopf „Teilen“ auf der Set-Seite, verschickt nur Begriffe und Definitionen, ohne Fortschritt
+  - am Handy über das Teilen-Menü (WhatsApp, Mail, …), am PC als Datei
+  - die andere Person lädt die Datei auf der Startseite mit „Datei laden“
 - **Beispiel-Set** mit 30 Englisch-Vokabeln zum Ausprobieren
 
 - **Animationen**: Seiten und Kacheln gleiten rein, Buttons reagieren auf Maus und Klick, Karten ploppen rein,

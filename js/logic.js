@@ -317,6 +317,25 @@
     return size > 0 ? ids.slice(0, size) : ids;
   }
 
+  // ---------- Set teilen ----------
+
+  // Nur Titel, Begriffe und Definitionen: kein Fortschritt, keine IDs
+  function shareSetData(set) {
+    return {
+      app: 'free-quiz', version: 1, type: 'set',
+      sets: [{ title: set.title, cards: set.cards.map((c) => ({ term: c.term, definition: c.definition })) }],
+    };
+  }
+
+  // Dateiname aus dem Titel: "Englisch Unit 3!" -> "englisch-unit-3"
+  function fileSlug(title) {
+    const slug = String(title || '').toLowerCase()
+      .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    return slug || 'lernset';
+  }
+
   const ID_RE = /^[a-z0-9]{4,40}$/i;
 
   function sanitizeImport(json, existingIds = []) {
@@ -360,7 +379,7 @@
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,
     flashRoundDone, flashAllKnown, flashNextRound,
-    mcOptions, mcSession,
+    mcOptions, mcSession, shareSetData, fileSlug,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
