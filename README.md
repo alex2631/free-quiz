@@ -15,13 +15,18 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 - **Lernsets** anlegen, bearbeiten, löschen
 - **Ganze Liste einfügen**: eine Karte pro Zeile, getrennt durch Tabulator, `;` oder ` - `
   (zwei Spalten aus Excel/Word direkt hineinkopieren)
-- **Karteikarten**: umdrehen (Klick/Leertaste), blättern (Pfeiltasten), mischen, Seiten tauschen
-- **Lernen**: Runden mit 10 Karten
-  - neue Karten als Multiple Choice, sobald sie sitzen selbst eintippen
-  - falsche Karten kommen in derselben Runde nochmal
+- **Karteikarten**: umdrehen (Antippen/Leertaste), dann einordnen
+  - nach rechts wischen (oder →): **Kann ich**, nach links (oder ←): **Noch lernen**
+  - beide Stapel werden gespeichert und in der Set-Übersicht getrennt angezeigt
+  - nach jeder Runde kommen nur die „Noch lernen“-Karten nochmal, bis alle sitzen
+  - Rückgängig (↶ oder Rücktaste), mischen, Seiten tauschen
+- **Lernen**: Runden mit bis zu 10 Karten, Antwort wird eingetippt
+  - beim ersten Versuch richtig = **gekonnt**, kommt nicht mehr dran (praktisch bei vielen Vokabeln)
+  - falsche Karten kommen in derselben Runde nochmal und in der nächsten Runde zuerst
   - erkennt kleine Tippfehler („Fast!“) und erlaubt „Ich hatte recht“
   - mehrere richtige Antworten mit `/` trennen: `fast / quick`
-- **Wiederholung nach Leitner-System**: Karten, die sitzen, kommen erst nach 1, 3, 7, 14, 30 Tagen wieder
+  - wenn alles gekonnt ist: „Alles nochmal abfragen“, z. B. vor dem Test
+- **Beispiel-Set** mit 30 Englisch-Vokabeln zum Ausprobieren
 
 ## Aufbau
 

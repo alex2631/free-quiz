@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const FQ = require('../js/logic.js');
 
-const DAY = FQ.DAY_MS;
 
 test('parseImport erkennt verschiedene Trennzeichen und meldet ungültige Zeilen', () => {
   const text = 'das Haus - the house\nder Hund;the dog\nlernen\tto learn\n\nkaputt\n die Katze = the cat ';
@@ -40,55 +39,50 @@ test('checkAnswer erkennt kleine Tippfehler als "fast richtig"', () => {
   assert.equal(FQ.checkAnswer('dog', 'house'), 'wrong');
 });
 
-test('applyResult: richtig steigt eine Box, falsch zurück auf 0', () => {
-  const now = 1_000_000;
-  const p1 = FQ.applyResult(null, true, now);
-  assert.deepEqual(p1, { box: 1, due: now + 1 * DAY, seen: 1 });
-  const p2 = FQ.applyResult(p1, true, now);
-  assert.deepEqual(p2, { box: 2, due: now + 3 * DAY, seen: 2 });
-  const p3 = FQ.applyResult(p2, false, now);
-  assert.deepEqual(p3, { box: 0, due: now, seen: 3 });
+test('applyResult: beim ersten Versuch richtig = gekonnt', () => {
+  assert.deepEqual(FQ.applyResult(null, true), { known: true, seen: 1 });
+  assert.deepEqual(FQ.applyResult(null, false), { known: false, seen: 1 });
 });
 
-test('applyResult bleibt bei der höchsten Box', () => {
-  const p = FQ.applyResult({ box: FQ.MAX_BOX, due: 0, seen: 9 }, true, 0);
-  assert.equal(p.box, FQ.MAX_BOX);
+test('applyResult: erst falsch, dann in derselben Runde richtig = noch nicht gekonnt', () => {
+  const wrong = FQ.applyResult(null, false);
+  const later = FQ.applyResult(wrong, true, false);
+  assert.deepEqual(later, { known: false, seen: 2 });
+  // in der nächsten Runde beim ersten Versuch richtig -> gekonnt
+  assert.equal(FQ.applyResult(later, true, true).known, true);
 });
 
-test('pickSession nimmt fällige Karten zuerst, niedrige Box zuerst', () => {
-  const now = 100 * DAY;
-  const cards = [
-    { id: 'later', progress: { box: 3, due: now + 5 * DAY } },
-    { id: 'soon', progress: { box: 2, due: now + 1 * DAY } },
-    { id: 'dueHigh', progress: { box: 4, due: now - DAY } },
-    { id: 'new', progress: null },
-    { id: 'dueLow', progress: { box: 1, due: now - DAY } },
-  ];
-  const picked = FQ.pickSession(cards, { size: 3, now });
-  assert.deepEqual(new Set(picked), new Set(['new', 'dueLow', 'dueHigh']));
-  const picked4 = FQ.pickSession(cards, { size: 4, now });
-  assert.ok(picked4.includes('soon') && !picked4.includes('later'));
+test('pickSession: gekonnte Karten kommen nicht mehr dran', () => {
+  const cards = [];
+  for (let i = 0; i < 200; i++) cards.push({ id: 'k' + i, progress: { known: true, seen: 1 } });
+  cards.push({ id: 'neu1', progress: null }, { id: 'neu2', progress: null }, { id: 'falsch', progress: { known: false, seen: 2 } });
+  const picked = FQ.pickSession(cards, { size: 10 });
+  assert.deepEqual([...picked].sort(), ['falsch', 'neu1', 'neu2']);
+  assert.deepEqual(FQ.pickSession(cards.slice(0, 200)), []); // alles gekonnt
 });
 
-test('buildChoices enthält die richtige Antwort und keine Duplikate', () => {
-  const pool = ['dog', 'cat', 'Cat', 'house', 'tree', 'book'];
-  for (let i = 0; i < 20; i++) {
-    const choices = FQ.buildChoices('cat', pool, 4);
-    assert.equal(choices.length, 4);
-    assert.ok(choices.includes('cat'));
-    assert.equal(new Set(choices.map(FQ.normalize)).size, 4);
-  }
-  assert.equal(FQ.buildChoices('a', ['a', 'b'], 4).length, 2);
+test('pickSession: schon mal falsche Karten vor neuen, höchstens size Stück', () => {
+  const cards = [];
+  for (let i = 0; i < 20; i++) cards.push({ id: 'n' + i, progress: null });
+  for (let i = 0; i < 4; i++) cards.push({ id: 'w' + i, progress: { known: false, seen: 1 } });
+  const picked = FQ.pickSession(cards, { size: 10 });
+  assert.equal(picked.length, 10);
+  ['w0', 'w1', 'w2', 'w3'].forEach((id) => assert.ok(picked.includes(id)));
 });
 
-test('setStats zählt neu, am Lernen, sitzt und fällig', () => {
-  const now = 10 * DAY;
+test('setStats zählt neu, am Lernen und gekonnt', () => {
   const st = FQ.setStats([
     { progress: null },
-    { progress: { box: 1, due: now - 1 } },
-    { progress: { box: 4, due: now + DAY } },
-  ], now);
-  assert.deepEqual(st, { total: 3, new: 1, learning: 1, known: 1, due: 2 });
+    { progress: { known: false, seen: 1 } },
+    { progress: { known: true, seen: 1 } },
+  ]);
+  assert.deepEqual(st, { total: 3, new: 1, learning: 1, known: 1 });
+});
+
+test('validProgress übernimmt alte Daten mit Box', () => {
+  assert.deepEqual(FQ.validProgress({ box: 0, due: 5, seen: 3 }), { known: false, seen: 3 });
+  assert.deepEqual(FQ.validProgress({ box: 3, seen: 1 }), { known: true, seen: 1 });
+  assert.equal(FQ.validProgress(null), null);
 });
 
 test('sanitizeImport prüft fremde Daten und vergibt neue IDs bei Konflikten', () => {
@@ -110,9 +104,66 @@ test('sanitizeImport prüft fremde Daten und vergibt neue IDs bei Konflikten', (
   assert.equal(sets[0].title, 'Englisch');
   assert.equal(sets[0].cards.length, 2);
   assert.notEqual(sets[0].cards[0].id, sets[0].cards[1].id);
-  assert.deepEqual(sets[0].cards[0].progress, { box: FQ.MAX_BOX, due: 0, seen: 0 });
+  assert.deepEqual(sets[0].cards[0].progress, { known: true, seen: 0 }); // alte Box-Daten
   assert.match(sets[1].id, /^[a-z0-9]+$/i);
   assert.equal(sets[1].title, 'Ohne Titel');
   assert.deepEqual(sets[1].cards, []);
   assert.throws(() => FQ.sanitizeImport({ foo: 1 }));
+});
+
+test('flashCounts zählt Kann ich, Noch lernen und nicht eingeordnet', () => {
+  const c = FQ.flashCounts([{ flash: 'known' }, { flash: 'learning' }, { flash: 'learning' }, {}, { flash: null }]);
+  assert.deepEqual(c, { known: 1, learning: 2, unseen: 2 });
+});
+
+test('Karteikarten-Schleife: nicht gekonnte Karten kommen so lange wieder, bis alle sitzen', () => {
+  const s = FQ.flashSession(['a', 'b', 'c', 'd']);
+  // Runde 1: a, c gekonnt – b, d noch nicht
+  ['known', 'learning', 'known', 'learning'].forEach((st) => FQ.flashMark(s, st));
+  assert.ok(FQ.flashRoundDone(s));
+  assert.ok(!FQ.flashAllKnown(s));
+  assert.deepEqual(s.learning, ['b', 'd']);
+
+  FQ.flashNextRound(s);
+  assert.equal(s.round, 2);
+  assert.equal(s.knownBefore, 2);
+  assert.deepEqual([...s.queue].sort(), ['b', 'd']);
+
+  // Runde 2: eine gekonnt, eine nicht
+  const [first, second] = s.queue;
+  FQ.flashMark(s, 'known');
+  FQ.flashMark(s, 'learning');
+  FQ.flashNextRound(s);
+  assert.deepEqual(s.queue, [second]);
+  assert.equal(s.knownBefore, 3);
+  assert.notEqual(first, second);
+
+  // Runde 3: letzte gekonnt -> fertig
+  FQ.flashMark(s, 'known');
+  assert.ok(FQ.flashAllKnown(s));
+  assert.equal(s.knownBefore + s.known.length, s.total);
+  assert.equal(FQ.flashMark(s, 'known'), null); // nichts mehr übrig
+});
+
+test('flashUndo nimmt die letzte Einordnung zurück', () => {
+  const s = FQ.flashSession(['a', 'b']);
+  FQ.flashMark(s, 'known', null);
+  FQ.flashMark(s, 'learning', 'known');
+  const last = FQ.flashUndo(s);
+  assert.deepEqual(last, { id: 'b', status: 'learning', prev: 'known' });
+  assert.equal(FQ.flashCurrent(s), 'b');
+  assert.deepEqual(s.learning, []);
+  assert.deepEqual(s.known, ['a']);
+  FQ.flashUndo(s);
+  assert.equal(FQ.flashUndo(s), null);
+  assert.equal(s.pos, 0);
+});
+
+test('sanitizeImport behält gültige Karteikarten-Stapel', () => {
+  const [set] = FQ.sanitizeImport({ sets: [{ cards: [
+    { term: 'a', definition: 'b', flash: 'known' },
+    { term: 'c', definition: 'd', flash: 'quatsch' },
+  ] }] });
+  assert.equal(set.cards[0].flash, 'known');
+  assert.equal(set.cards[1].flash, null);
 });

@@ -14,6 +14,8 @@
   const FQ = window.FQ;
   const app = document.getElementById('app');
   let data = Store.load();
+  // Ältere gespeicherte Daten auf das aktuelle Format bringen
+  data.sets.forEach((set) => set.cards.forEach((c) => { c.progress = FQ.validProgress(c.progress); }));
   let cleanup = []; // wird beim Seitenwechsel aufgeräumt (Tasten, Timer)
 
   // ---------- Hilfsfunktionen ----------
@@ -47,24 +49,37 @@
   function progressBar(st, extraClass = '') {
     if (!st.total) return '';
     const pct = (n) => ((n / st.total) * 100).toFixed(1) + '%';
-    return `<div class="bar ${extraClass}" title="${st.known} sitzen, ${st.learning} am Lernen, ${st.new} neu">
+    return `<div class="bar ${extraClass}" title="${st.known} gekonnt, ${st.learning} am Lernen, ${st.new} neu">
       <span class="known" style="width:${pct(st.known)}"></span><span class="learning" style="width:${pct(st.learning)}"></span>
     </div>`;
   }
 
-  function levelDots(card) {
-    const box = card.progress ? card.progress.box : 0;
-    let dots = '';
-    for (let i = 1; i <= FQ.MAX_BOX; i++) dots += `<i class="${i <= box ? 'on' : ''}"></i>`;
-    return `<span class="level" title="${card.progress ? `Stufe ${box} von ${FQ.MAX_BOX}` : 'Noch nicht gelernt'}">${dots}</span>`;
+  // Status im Lernmodus als kleines Etikett
+  function learnState(card) {
+    if (!card.progress) return '<span class="pill new" title="Im Lernmodus noch nicht abgefragt">neu</span>';
+    if (card.progress.known) return '<span class="pill known" title="Im Lernmodus gekonnt">gekonnt</span>';
+    return '<span class="pill learning" title="Im Lernmodus noch nicht gekonnt">üben</span>';
   }
+
+  const DEMO_PAIRS = [
+    ['das Haus', 'the house'], ['der Hund', 'the dog'], ['die Katze', 'the cat'],
+    ['der Baum', 'the tree'], ['das Buch', 'the book'], ['die Schule', 'the school'],
+    ['lernen', 'to learn'], ['schnell', 'fast / quick'], ['der Apfel', 'the apple'],
+    ['das Wasser', 'the water'], ['der Freund', 'the friend'], ['die Stadt', 'the city / the town'],
+    ['das Fenster', 'the window'], ['die Tür', 'the door'], ['der Tisch', 'the table'],
+    ['der Stuhl', 'the chair'], ['die Woche', 'the week'], ['das Jahr', 'the year'],
+    ['heute', 'today'], ['morgen', 'tomorrow'], ['gestern', 'yesterday'],
+    ['groß', 'big / tall'], ['klein', 'small / little'], ['glücklich', 'happy'],
+    ['müde', 'tired'], ['schwierig', 'difficult'], ['einfach', 'easy / simple'],
+    ['vergessen', 'to forget'], ['verstehen', 'to understand'], ['die Antwort', 'the answer'],
+  ];
 
   function newSet(title, cards) {
     const now = Date.now();
     return {
       id: FQ.uid(),
       title,
-      cards: cards.map((c) => ({ id: FQ.uid(), term: c.term, definition: c.definition, progress: null })),
+      cards: cards.map((c) => ({ id: FQ.uid(), term: c.term, definition: c.definition, progress: null, flash: null })),
       created: now,
       updated: now,
     };
@@ -105,7 +120,7 @@
           <p class="muted">Leg dein erstes Set an, zum Beispiel die Vokabeln für den nächsten Test.</p>
           <div class="row-actions center">
             <a class="btn primary" href="#/new">+ Erstes Set anlegen</a>
-            <button class="btn" id="demoBtn" type="button">Beispiel-Set ausprobieren</button>
+            <button class="btn demo-btn" type="button">Beispiel-Set ausprobieren (${DEMO_PAIRS.length} Vokabeln)</button>
           </div>
         </div>`}
       <section class="backup">
@@ -116,20 +131,18 @@
           <button class="btn" id="exportBtn" type="button" ${sets.length ? '' : 'disabled'}>Sicherung herunterladen</button>
           <label class="btn">Sicherung laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
         </div>
-      </section>`;
+      </section>
+      ${sets.length ? `<p class="muted small demo-hint">Zum Ausprobieren:
+        <button class="link-btn demo-btn" type="button">Beispiel-Set mit ${DEMO_PAIRS.length} Englisch-Vokabeln hinzufügen</button></p>` : ''}`;
 
-    const demoBtn = $('#demoBtn');
-    if (demoBtn) demoBtn.onclick = () => {
-      const pairs = [
-        ['das Haus', 'the house'], ['der Hund', 'the dog'], ['die Katze', 'the cat'],
-        ['der Baum', 'the tree'], ['das Buch', 'the book'], ['die Schule', 'the school'],
-        ['lernen', 'to learn'], ['schnell', 'fast / quick'],
-      ];
-      const set = newSet('Beispiel: Englisch-Vokabeln', pairs.map(([term, definition]) => ({ term, definition })));
-      data.sets.push(set);
-      save();
-      location.hash = `#/set/${set.id}`;
-    };
+    app.querySelectorAll('.demo-btn').forEach((btn) => {
+      btn.onclick = () => {
+        const set = newSet('Beispiel: Englisch-Vokabeln', DEMO_PAIRS.map(([term, definition]) => ({ term, definition })));
+        data.sets.push(set);
+        save();
+        location.hash = `#/set/${set.id}`;
+      };
+    });
     $('#exportBtn').onclick = exportData;
     $('#importFile').onchange = (e) => {
       if (e.target.files[0]) importFile(e.target.files[0]);
@@ -141,7 +154,7 @@
     const st = FQ.setStats(set.cards);
     return `<a class="tile" href="#/set/${esc(set.id)}">
       <h3>${esc(set.title)}</h3>
-      <p class="muted">${plural(st.total, 'Karte', 'Karten')}${st.due ? ` · <strong class="due">${st.due} zu lernen</strong>` : ' · alles erledigt ✓'}</p>
+      <p class="muted">${plural(st.total, 'Karte', 'Karten')}${st.total - st.known ? ` · <strong class="due">${st.total - st.known} zu lernen</strong>` : ' · alles gelernt ✓'}</p>
       ${progressBar(st)}
     </a>`;
   }
@@ -176,6 +189,7 @@
 
   function renderSet(set) {
     const st = FQ.setStats(set.cards);
+    const fc = FQ.flashCounts(set.cards);
     const hasCards = set.cards.length > 0;
     document.title = `${set.title} · Free Quiz`;
     app.innerHTML = `
@@ -188,33 +202,48 @@
       <div class="modes">
         <a class="mode" href="#/cards/${set.id}">
           <span class="mode-icon cards" aria-hidden="true"></span>
-          <strong>Karteikarten</strong><span class="muted">Durchblättern und umdrehen</span>
+          <strong>Karteikarten</strong><span class="muted">Umdrehen und einordnen${fc.known ? ` · ${fc.known} von ${st.total} kann ich` : ''}</span>
         </a>
         <a class="mode" href="#/learn/${set.id}">
           <span class="mode-icon learn" aria-hidden="true"></span>
-          <strong>Lernen</strong><span class="muted">Abfragen mit Auswahl und Eintippen${st.due ? ` · ${st.due} zu lernen` : ''}</span>
+          <strong>Lernen</strong><span class="muted">Antworten eintippen · ${st.total - st.known ? `${st.total - st.known} zu lernen` : 'alles gelernt ✓'}</span>
         </a>
       </div>
       <div class="stats">
         <div><span class="num">${st.new}</span>Neu</div>
         <div><span class="num learning">${st.learning}</span>Am Lernen</div>
-        <div><span class="num known">${st.known}</span>Sitzt</div>
+        <div><span class="num known">${st.known}</span>Gekonnt</div>
       </div>
       ${progressBar(st, 'large')}` : '<p class="empty">Dieses Set hat noch keine Karten. <a href="#/edit/' + set.id + '">Jetzt Karten hinzufügen</a></p>'}
-      <h2>${plural(st.total, 'Karte', 'Karten')}</h2>
-      <ul class="card-list">
-        ${set.cards.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span>${levelDots(c)}</li>`).join('')}
-      </ul>
+      ${cardGroups(set.cards, fc)}
       ${hasCards ? '<button class="btn subtle" id="resetBtn" type="button">Lernfortschritt zurücksetzen</button>' : ''}`;
 
     const resetBtn = $('#resetBtn');
     if (resetBtn) resetBtn.onclick = () => {
-      if (!confirm('Lernfortschritt für dieses Set wirklich zurücksetzen? Alle Karten gelten dann wieder als neu.')) return;
-      set.cards.forEach((c) => { c.progress = null; });
+      if (!confirm('Lernfortschritt für dieses Set wirklich zurücksetzen? Alle Karten gelten dann wieder als neu, auch die Stapel „Kann ich“ und „Noch lernen“.')) return;
+      set.cards.forEach((c) => { c.progress = null; c.flash = null; });
       touch(set);
       renderSet(set);
       toast('Fortschritt zurückgesetzt.');
     };
+  }
+
+  // Kartenliste, aufgeteilt in die Stapel aus den Karteikarten
+  function cardGroups(cards, fc) {
+    const list = (items) => `<ul class="card-list">
+      ${items.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span>${learnState(c)}</li>`).join('')}
+    </ul>`;
+    if (!fc.known && !fc.learning) {
+      return `<h2>${plural(cards.length, 'Karte', 'Karten')}</h2>${list(cards)}`;
+    }
+    const groups = [
+      ['learning', 'Noch zu lernen', cards.filter((c) => c.flash === 'learning')],
+      ['known', 'Kann ich', cards.filter((c) => c.flash === 'known')],
+      ['unseen', 'Noch nicht eingeordnet', cards.filter((c) => c.flash !== 'known' && c.flash !== 'learning')],
+    ];
+    return groups.filter(([, , items]) => items.length).map(([key, title, items]) => `
+      <h2 class="group-head ${key}"><span class="dot"></span>${title} <span class="muted">${items.length}</span></h2>
+      ${list(items)}`).join('');
   }
 
   // ---------- Editor ----------
@@ -347,7 +376,13 @@
       const cards = collected.map((c) => {
         const prev = old.get(c.id);
         const unchanged = prev && prev.term === c.term && prev.definition === c.definition;
-        return { id: prev ? prev.id : FQ.uid(), term: c.term, definition: c.definition, progress: unchanged ? prev.progress : null };
+        return {
+          id: prev ? prev.id : FQ.uid(),
+          term: c.term,
+          definition: c.definition,
+          progress: unchanged ? prev.progress : null,
+          flash: unchanged ? prev.flash || null : null,
+        };
       });
 
       let target = set;
@@ -373,16 +408,69 @@
   }
 
   // ---------- Karteikarten ----------
+  // Wischen nach rechts = "Kann ich", nach links = "Noch lernen".
+  // Nach jeder Runde kommen die "Noch lernen"-Karten nochmal, bis alle sitzen.
 
   function renderFlashcards(set) {
     if (!set.cards.length) { location.hash = `#/set/${set.id}`; return; }
-    const n = set.cards.length;
-    const st = { order: set.cards.map((_, i) => i), pos: 0, flipped: false };
     document.title = `Karteikarten · ${set.title}`;
+
+    const byId = new Map(set.cards.map((c) => [c.id, c]));
+    const allIds = () => set.cards.map((c) => c.id);
+    let s = null;          // aktuelle Übung (FQ.flashSession)
+    let phase = 'start';   // 'start' | 'play' | 'summary'
+    let busy = false;      // während eine Karte wegfliegt
+    let flipped = false;
+    let flyTimer = null;
+    cleanup.push(() => clearTimeout(flyTimer));
 
     app.innerHTML = `
       <a class="back" href="#/set/${set.id}">‹ ${esc(set.title)}</a>
-      <div class="fc-wrap">
+      <div class="fc-wrap" id="fc"></div>`;
+    const wrap = $('#fc');
+
+    function piles(learning, known) {
+      return `<div class="pile-stats">
+        <div class="pile learning"><span class="num">${learning}</span>Noch lernen</div>
+        <div class="pile known"><span class="num">${known}</span>Kann ich</div>
+      </div>`;
+    }
+
+    // ----- Startauswahl -----
+
+    function startScreen() {
+      const counts = FQ.flashCounts(set.cards);
+      if (!counts.known) return start(allIds()); // noch nichts gekonnt -> direkt alle
+      phase = 'start';
+      const todo = set.cards.filter((c) => c.flash !== 'known').map((c) => c.id);
+      wrap.innerHTML = `
+        <div class="stage summary">
+          <h2>Karteikarten</h2>
+          ${piles(todo.length, counts.known)}
+          ${todo.length
+            ? '<p class="muted">Übe die Karten, die du noch nicht kannst, oder geh alle nochmal durch.</p>'
+            : '<p class="muted">Du kannst schon alle Karten. Willst du sie nochmal durchgehen?</p>'}
+          <div class="row-actions center">
+            <button class="btn ${todo.length ? '' : 'primary'}" id="allBtn" type="button">Alle ${plural(set.cards.length, 'Karte', 'Karten')}</button>
+            ${todo.length ? `<button class="btn primary" id="todoBtn" type="button">Noch zu lernende üben (${todo.length})</button>` : ''}
+          </div>
+        </div>`;
+      $('#allBtn').onclick = () => start(allIds());
+      const todoBtn = $('#todoBtn');
+      if (todoBtn) todoBtn.onclick = () => start(todo);
+    }
+
+    function start(ids) {
+      s = FQ.flashSession(ids);
+      renderPlay();
+    }
+
+    // ----- Karten durchgehen -----
+
+    function renderPlay() {
+      phase = 'play';
+      busy = false;
+      wrap.innerHTML = `
         <div class="fc-top">
           <span id="counter" class="counter"></span>
           <div class="row-actions">
@@ -391,101 +479,219 @@
           </div>
         </div>
         <div class="bar thin"><span class="known" id="fcBar"></span></div>
-        <div id="fcMain">
-          <div class="flashcard" id="card" tabindex="0" role="button" aria-label="Karte umdrehen">
-            <div class="face front"><span class="label"></span><div class="text"></div></div>
-            <div class="face back"><span class="label"></span><div class="text"></div></div>
-          </div>
-          <p class="muted center small">Klicken oder Leertaste zum Umdrehen · Pfeiltasten zum Blättern</p>
-          <div class="fc-nav">
-            <button class="btn" id="prevBtn" type="button">‹ Zurück</button>
-            <button class="btn primary" id="nextBtn" type="button">Weiter ›</button>
-          </div>
+        <div class="flashcard" id="card" tabindex="0"
+             aria-label="Karteikarte. Antippen zum Umdrehen, nach rechts wischen: kann ich, nach links: noch lernen.">
+          <div class="face front"><span class="label"></span><div class="text"></div></div>
+          <div class="face back"><span class="label"></span><div class="text"></div></div>
+          <div class="swipe-tag left" aria-hidden="true">Noch lernen</div>
+          <div class="swipe-tag right" aria-hidden="true">Kann ich</div>
         </div>
-        <div id="fcDone" class="summary" hidden>
-          <div class="big-check" aria-hidden="true">✓</div>
-          <h2>Alle ${plural(n, 'Karte', 'Karten')} angeschaut!</h2>
-          <p class="muted">Jetzt im Lernmodus testen, ob alles sitzt?</p>
-          <div class="row-actions center">
-            <button class="btn" id="againBtn" type="button">Nochmal durchgehen</button>
-            <a class="btn primary" href="#/learn/${set.id}">Jetzt lernen</a>
-          </div>
-        </div>
-      </div>`;
+        <p class="muted center small">Antippen oder Leertaste: umdrehen · Wischen oder ← →: einordnen</p>
+        <div class="fc-sort">
+          <button class="sort-btn learning" id="learnBtn" type="button"><span class="count" id="learnCount">0</span>Noch lernen</button>
+          <button class="icon-btn undo" id="undoBtn" type="button" title="Rückgängig (Rücktaste)" aria-label="Rückgängig">↶</button>
+          <button class="sort-btn known" id="knownBtn" type="button">Kann ich<span class="count" id="knownCount">0</span></button>
+        </div>`;
 
-    const cardEl = $('#card');
-    const front = cardEl.querySelector('.front');
-    const back = cardEl.querySelector('.back');
+      const cardEl = $('#card');
+      const tagLeft = cardEl.querySelector('.swipe-tag.left');
+      const tagRight = cardEl.querySelector('.swipe-tag.right');
 
-    function unflipInstantly() {
-      st.flipped = false;
-      cardEl.classList.add('no-anim');
-      cardEl.classList.remove('flipped');
-      void cardEl.offsetWidth; // Browser zwingen, den Zustand ohne Animation zu übernehmen
-      cardEl.classList.remove('no-anim');
+      $('#learnBtn').onclick = () => mark('learning');
+      $('#knownBtn').onclick = () => mark('known');
+      $('#undoBtn').onclick = undo;
+      $('#shuffleBtn').onclick = () => {
+        // nur die restlichen Karten dieser Runde mischen
+        s.queue = s.queue.slice(0, s.pos).concat(FQ.shuffle(s.queue.slice(s.pos)));
+        resetCard();
+        show();
+        toast('Restliche Karten gemischt.');
+      };
+      $('#swapBtn').onclick = () => {
+        data.settings.cardsReverse = !data.settings.cardsReverse;
+        save();
+        resetCard();
+        show();
+      };
+
+      // Ziehen mit Finger oder Maus
+      let drag = null;
+      cardEl.addEventListener('pointerdown', (e) => {
+        if (busy || e.button !== 0) return;
+        drag = { x: e.clientX, dx: 0, moved: false };
+        cardEl.setPointerCapture(e.pointerId);
+        cardEl.classList.add('dragging');
+      });
+      cardEl.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        drag.dx = e.clientX - drag.x;
+        if (Math.abs(drag.dx) > 6) drag.moved = true;
+        if (!drag.moved) return;
+        cardEl.style.transform = `translateX(${drag.dx}px) rotate(${drag.dx / 18}deg)`;
+        const strength = Math.min(Math.abs(drag.dx) / 110, 1);
+        tagLeft.style.opacity = drag.dx < 0 ? strength : 0;
+        tagRight.style.opacity = drag.dx > 0 ? strength : 0;
+      });
+      const endDrag = (cancelled) => {
+        if (!drag) return;
+        const { dx, moved } = drag;
+        drag = null;
+        cardEl.classList.remove('dragging');
+        const threshold = Math.min(110, cardEl.offsetWidth * 0.25);
+        if (!cancelled && moved && Math.abs(dx) >= threshold) {
+          mark(dx > 0 ? 'known' : 'learning');
+          return;
+        }
+        cardEl.style.transform = '';
+        tagLeft.style.opacity = 0;
+        tagRight.style.opacity = 0;
+        if (!cancelled && !moved) flip();
+      };
+      cardEl.addEventListener('pointerup', () => endDrag(false));
+      cardEl.addEventListener('pointercancel', () => endDrag(true));
+
+      show();
     }
 
     function show() {
-      const done = st.pos >= n;
-      $('#fcMain').hidden = done;
-      $('#fcDone').hidden = !done;
-      $('#fcBar').style.width = `${(Math.min(st.pos + (done ? 0 : 1), n) / n) * 100}%`;
-      if (done) {
-        $('#counter').textContent = `${n} / ${n}`;
-        return;
-      }
-      const c = set.cards[st.order[st.pos]];
+      if (FQ.flashRoundDone(s)) return roundSummary();
+      const c = byId.get(FQ.flashCurrent(s));
       const reverse = !!data.settings.cardsReverse;
       const sides = reverse
         ? [['Definition', c.definition], ['Begriff', c.term]]
         : [['Begriff', c.term], ['Definition', c.definition]];
-      front.querySelector('.label').textContent = sides[0][0];
-      front.querySelector('.text').textContent = sides[0][1];
-      back.querySelector('.label').textContent = sides[1][0];
-      back.querySelector('.text').textContent = sides[1][1];
-      $('#counter').textContent = `${st.pos + 1} / ${n}`;
-      $('#prevBtn').disabled = st.pos === 0;
-      $('#nextBtn').textContent = st.pos === n - 1 ? 'Fertig ✓' : 'Weiter ›';
+      const cardEl = $('#card');
+      cardEl.querySelector('.front .label').textContent = sides[0][0];
+      cardEl.querySelector('.front .text').textContent = sides[0][1];
+      cardEl.querySelector('.back .label').textContent = sides[1][0];
+      cardEl.querySelector('.back .text').textContent = sides[1][1];
+      $('#counter').textContent = `${s.pos + 1} / ${s.queue.length}${s.round > 1 ? ` · Runde ${s.round}` : ''}`;
+      $('#fcBar').style.width = `${(s.pos / s.queue.length) * 100}%`;
+      $('#learnCount').textContent = s.learning.length;
+      $('#knownCount').textContent = s.known.length;
+      $('#undoBtn').disabled = s.history.length === 0;
     }
 
-    const flip = () => { st.flipped = !st.flipped; cardEl.classList.toggle('flipped', st.flipped); };
-    const go = (delta) => {
-      const target = st.pos + delta;
-      if (target < 0 || target > n) return;
-      st.pos = target;
-      unflipInstantly();
-      show();
-    };
+    function flip() {
+      flipped = !flipped;
+      $('#card').classList.toggle('flipped', flipped);
+    }
 
-    cardEl.onclick = flip;
-    $('#nextBtn').onclick = () => go(1);
-    $('#prevBtn').onclick = () => go(-1);
-    $('#againBtn').onclick = () => { st.pos = 0; unflipInstantly(); show(); };
-    $('#shuffleBtn').onclick = () => {
-      st.order = FQ.shuffle(st.order);
-      st.pos = 0;
-      unflipInstantly();
-      show();
-      toast('Karten gemischt.');
-    };
-    $('#swapBtn').onclick = () => {
-      data.settings.cardsReverse = !data.settings.cardsReverse;
-      save();
-      unflipInstantly();
-      show();
-    };
+    // Karte ohne Animation in die Mitte zurück und Vorderseite zeigen
+    function resetCard() {
+      const cardEl = $('#card');
+      if (!cardEl) return;
+      flipped = false;
+      cardEl.classList.add('no-anim');
+      cardEl.classList.remove('flipped', 'fly');
+      cardEl.style.transform = '';
+      cardEl.style.opacity = '';
+      cardEl.querySelectorAll('.swipe-tag').forEach((t) => { t.style.opacity = 0; });
+      void cardEl.offsetWidth; // Browser übernimmt den Zustand ohne Animation
+      cardEl.classList.remove('no-anim');
+    }
+
+    function mark(status) {
+      if (busy || phase !== 'play' || FQ.flashRoundDone(s)) return;
+      busy = true;
+      const card = byId.get(FQ.flashCurrent(s));
+      const dir = status === 'known' ? 1 : -1;
+      const cardEl = $('#card');
+      cardEl.classList.add('fly');
+      cardEl.querySelector(dir > 0 ? '.swipe-tag.right' : '.swipe-tag.left').style.opacity = 1;
+      cardEl.style.transform = `translateX(${dir * 130}%) rotate(${dir * 14}deg)`;
+      cardEl.style.opacity = 0;
+
+      flyTimer = setTimeout(() => {
+        FQ.flashMark(s, status, card.flash || null);
+        card.flash = status;
+        touch(set);
+        resetCard();
+        busy = false;
+        show();
+      }, 260);
+    }
+
+    function undo() {
+      if (busy || !s || !s.history.length) return;
+      const last = FQ.flashUndo(s);
+      byId.get(last.id).flash = last.prev;
+      touch(set);
+      if (phase !== 'play') renderPlay();
+      else { resetCard(); show(); }
+    }
+
+    // ----- Ende einer Runde -----
+
+    function roundSummary() {
+      phase = 'summary';
+      const knownTotal = s.knownBefore + s.known.length;
+      const done = s.learning.length === 0;
+      const rest = s.learning.map((id) => byId.get(id));
+      const pct = ((knownTotal / s.total) * 100).toFixed(1);
+      let title = `Runde ${s.round} geschafft!`;
+      if (done) title = s.round === 1 ? 'Du kannst alle Karten!' : 'Geschafft! Jetzt kannst du alle!';
+
+      wrap.innerHTML = `
+        <div class="stage summary">
+          <div class="big-check ${done ? '' : 'partial'}" aria-hidden="true">${done ? '★' : '✓'}</div>
+          <h2>${title}</h2>
+          ${done
+            ? `<p>Alle ${plural(s.total, 'Karte', 'Karten')} sitzen${s.round > 1 ? ` nach ${s.round} Runden` : ''}.</p>`
+            : piles(s.learning.length, s.known.length)}
+          <div class="bar large"><span class="known" style="width:${pct}%"></span></div>
+          <p class="muted">${knownTotal} von ${plural(s.total, 'Karte', 'Karten')} kannst du in dieser Übung.</p>
+          ${done ? '' : `
+            <h3>Nochmal üben</h3>
+            <ul class="card-list compact">
+              ${rest.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span></li>`).join('')}
+            </ul>`}
+          <div class="row-actions center">
+            ${s.history.length ? '<button class="btn subtle" id="undoBtn" type="button">↶ Letzte rückgängig</button>' : ''}
+            ${done
+              ? `<button class="btn" id="restartBtn" type="button">Alle nochmal</button>
+                 <a class="btn primary" href="#/learn/${set.id}">Im Lernmodus testen</a>`
+              : `<a class="btn" href="#/set/${set.id}">Pause</a>
+                 <button class="btn primary" id="nextRoundBtn" type="button">${plural(s.learning.length, 'Karte', 'Karten')} nochmal üben <span class="keys">(Enter)</span></button>`}
+          </div>
+        </div>`;
+
+      const undoBtn = $('#undoBtn');
+      if (undoBtn) undoBtn.onclick = undo;
+      const restartBtn = $('#restartBtn');
+      if (restartBtn) restartBtn.onclick = () => start(allIds());
+      const nextBtn = $('#nextRoundBtn');
+      if (nextBtn) nextBtn.onclick = nextRound;
+    }
+
+    function nextRound() {
+      FQ.flashNextRound(s);
+      renderPlay();
+    }
+
+    // ----- Tastatur -----
 
     onKey((e) => {
-      if (st.pos >= n) return;
-      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+      if (phase === 'play') {
+        if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); flip(); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); mark('known'); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); mark('learning'); }
+        else if (e.key === 'Backspace') { e.preventDefault(); undo(); }
+      } else if (phase === 'start') {
+        const primary = $('#todoBtn') || $('#allBtn');
+        if (e.key === 'Enter' && primary) { e.preventDefault(); primary.click(); }
+      } else if (phase === 'summary') {
+        if (e.key === 'Backspace') { e.preventDefault(); undo(); }
+        else if (e.key === 'Enter' && !FQ.flashAllKnown(s)) { e.preventDefault(); nextRound(); }
+      }
     });
 
-    show();
+    startScreen();
   }
 
   // ---------- Lernmodus ----------
+  // Runden mit bis zu 10 Karten, Antwort wird eingetippt.
+  // Beim ersten Versuch richtig = gekonnt -> kommt nicht mehr dran.
 
   function renderLearn(set) {
     if (!set.cards.length) { location.hash = `#/set/${set.id}`; return; }
@@ -525,12 +731,14 @@
       s.queue = FQ.pickSession(set.cards, { size: 10 });
       s.roundIds = [...s.queue];
       s.firstTry = new Map();
+      if (!s.queue.length) return allDone();
       ask();
     }
 
     function updateBar() {
+      const total = s.roundIds.length || 1;
       const done = s.roundIds.filter((id) => !s.queue.includes(id)).length;
-      $('#roundBar').style.width = `${(done / s.roundIds.length) * 100}%`;
+      $('#roundBar').style.width = `${(done / total) * 100}%`;
     }
 
     function ask() {
@@ -542,17 +750,10 @@
       const dir = data.settings.direction || 'def';
       const showTerm = dir === 'def' ? true : dir === 'term' ? false : Math.random() < 0.5;
       const prompt = showTerm ? card.term : card.definition;
-      const answer = showTerm ? card.definition : card.term;
-      const pool = set.cards.map((c) => (showTerm ? c.definition : c.term));
-      const distinctAnswers = new Set(pool.map(FQ.normalize)).size;
-      const box = card.progress ? card.progress.box : 0;
-      // Neue/schwache Karten: Auswahl. Sobald sie besser sitzen: selbst eintippen.
-      const type = box < 2 && distinctAnswers >= 2 ? 'choice' : 'write';
-
       s.current = {
-        card, answer, type,
+        card,
+        answer: showTerm ? card.definition : card.term,
         answerLabel: showTerm ? 'Definition' : 'Begriff',
-        choices: type === 'choice' ? FQ.buildChoices(answer, pool, 4) : null,
       };
       s.phase = 'ask';
 
@@ -562,35 +763,18 @@
           <span class="label">${showTerm ? 'Begriff' : 'Definition'}</span>
           <div class="prompt">${esc(prompt)}</div>
         </div>
-        ${type === 'choice' ? `
-          <p class="muted small">Wähle die richtige ${s.current.answerLabel} <span class="keys">(Tasten 1–${s.current.choices.length})</span></p>
-          <div class="choices">
-            ${s.current.choices.map((c, i) => `<button class="choice" type="button" data-i="${i}"><kbd>${i + 1}</kbd><span>${esc(c)}</span></button>`).join('')}
-          </div>` : `
-          <p class="muted small">Tippe die ${s.current.answerLabel} ein</p>
-          <input id="answer" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Deine Antwort">
-          <div class="row-actions">
-            <button class="btn subtle" id="dontKnow" type="button">Weiß ich nicht</button>
-            <span class="spacer"></span>
-            <button class="btn primary" id="checkBtn" type="button">Prüfen</button>
-          </div>`}
+        <p class="muted small">Tippe die ${s.current.answerLabel} ein</p>
+        <input id="answer" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Deine Antwort">
+        <div class="row-actions">
+          <button class="btn subtle" id="dontKnow" type="button">Weiß ich nicht</button>
+          <span class="spacer"></span>
+          <button class="btn primary" id="checkBtn" type="button">Prüfen <span class="keys">(Enter)</span></button>
+        </div>
         <div id="feedback" class="feedback" aria-live="polite"></div>`;
 
-      if (type === 'choice') {
-        stage.querySelectorAll('.choice').forEach((btn) => {
-          btn.onclick = () => {
-            const chosen = s.current.choices[+btn.dataset.i];
-            const ok = FQ.normalize(chosen) === FQ.normalize(answer);
-            markChoices(btn);
-            handleAnswer(chosen, ok ? 'correct' : 'wrong');
-          };
-        });
-      } else {
-        const input = $('#answer');
-        input.focus();
-        $('#checkBtn').onclick = checkWritten;
-        $('#dontKnow').onclick = () => handleAnswer('', 'wrong');
-      }
+      $('#answer').focus();
+      $('#checkBtn').onclick = checkWritten;
+      $('#dontKnow').onclick = () => handleAnswer('', 'wrong');
     }
 
     function checkWritten() {
@@ -602,15 +786,6 @@
       handleAnswer(given, FQ.checkAnswer(given, s.current.answer));
     }
 
-    function markChoices(clicked) {
-      stage.querySelectorAll('.choice').forEach((btn) => {
-        btn.disabled = true;
-        const value = s.current.choices[+btn.dataset.i];
-        if (FQ.normalize(value) === FQ.normalize(s.current.answer)) btn.classList.add('right');
-        else if (btn === clicked) btn.classList.add('wrong');
-      });
-    }
-
     function handleAnswer(given, result) {
       if (s.phase !== 'ask') return;
       s.phase = 'feedback';
@@ -619,7 +794,7 @@
       const firstAttempt = !s.firstTry.has(card.id);
 
       s.undo = { card, prev: card.progress, firstAttempt };
-      card.progress = FQ.applyResult(card.progress, correct);
+      card.progress = FQ.applyResult(card.progress, correct, firstAttempt);
       touch(set);
       if (firstAttempt) s.firstTry.set(card.id, correct);
       s.queue.shift();
@@ -632,10 +807,8 @@
 
     function showFeedback(given, result) {
       const fb = $('#feedback');
-      const input = $('#answer');
-      if (input) input.disabled = true;
-      const actions = stage.querySelector('.row-actions');
-      if (actions) actions.remove();
+      $('#answer').disabled = true;
+      stage.querySelector('.row-actions').remove();
 
       if (result === 'correct') {
         stage.classList.add('is-right');
@@ -645,13 +818,12 @@
       }
 
       stage.classList.add('is-wrong');
-      const written = s.current.type === 'write';
       fb.innerHTML = `
         <p class="fb-title wrong">${result === 'almost' ? 'Fast! Achte auf die Schreibweise.' : given ? 'Nicht ganz.' : 'Kein Problem, merk sie dir:'}</p>
-        ${written && given ? `<p class="fb-line"><span class="muted">Deine Antwort</span><span class="given">${esc(given)}</span></p>` : ''}
+        ${given ? `<p class="fb-line"><span class="muted">Deine Antwort</span><span class="given">${esc(given)}</span></p>` : ''}
         <p class="fb-line"><span class="muted">Richtig</span><strong>${esc(s.current.answer)}</strong></p>
         <div class="row-actions">
-          ${written && given ? '<button class="btn subtle" id="overrideBtn" type="button">Ich hatte recht</button>' : ''}
+          ${given ? '<button class="btn subtle" id="overrideBtn" type="button">Ich hatte recht</button>' : ''}
           <span class="spacer"></span>
           <button class="btn primary" id="nextBtn" type="button">Weiter <span class="keys">(Enter)</span></button>
         </div>`;
@@ -663,7 +835,7 @@
     // Wenn die Prüfung zu streng war (z. B. Synonym): als richtig werten
     function overrideAnswer() {
       const { card, prev, firstAttempt } = s.undo;
-      card.progress = FQ.applyResult(prev, true);
+      card.progress = FQ.applyResult(prev, true, firstAttempt);
       if (firstAttempt) s.firstTry.set(card.id, true);
       const idx = s.queue.indexOf(card.id);
       if (idx !== -1) s.queue.splice(idx, 1);
@@ -676,6 +848,13 @@
       ask();
     }
 
+    // Gekonnte Karten wieder freigeben, um alles nochmal abzufragen
+    function repeatAll() {
+      set.cards.forEach((c) => { if (c.progress) c.progress.known = false; });
+      touch(set);
+      startRound();
+    }
+
     function summary() {
       s.phase = 'summary';
       const total = s.roundIds.length;
@@ -683,38 +862,56 @@
       const missed = s.roundIds.filter((id) => !s.firstTry.get(id))
         .map((id) => set.cards.find((c) => c.id === id));
       const st = FQ.setStats(set.cards);
+      const open = st.total - st.known;
       stage.className = 'stage';
       stage.innerHTML = `
         <div class="summary">
-          <div class="big-check ${right === total ? '' : 'partial'}" aria-hidden="true">${right === total ? '★' : '✓'}</div>
-          <h2>${right === total ? 'Perfekte Runde!' : 'Runde geschafft!'}</h2>
-          <p><strong>${right} von ${total}</strong> beim ersten Versuch richtig.</p>
+          <div class="big-check ${open ? 'partial' : ''}" aria-hidden="true">${open ? '✓' : '★'}</div>
+          <h2>${open ? (right === total ? 'Perfekte Runde!' : 'Runde geschafft!') : 'Du kannst jetzt alle Karten!'}</h2>
+          <p><strong>${right} von ${total}</strong> beim ersten Versuch richtig${right ? '. Die kommen nicht mehr dran.' : '.'}</p>
           ${missed.length ? `
-            <h3>Das solltest du dir nochmal anschauen</h3>
+            <h3>Kommen in der nächsten Runde wieder</h3>
             <ul class="card-list compact">
               ${missed.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span></li>`).join('')}
             </ul>` : ''}
           ${progressBar(st, 'large')}
-          <p class="muted">${st.known} von ${plural(st.total, 'Karte sitzt', 'Karten sitzen')} schon richtig gut.</p>
+          <p class="muted">${st.known} von ${plural(st.total, 'Karte', 'Karten')} gekonnt${open ? `, noch ${open} zu lernen` : ''}.</p>
           <div class="row-actions center">
             <a class="btn" href="#/set/${set.id}">Zur Übersicht</a>
-            <button class="btn primary" id="againBtn" type="button">Nächste Runde</button>
+            ${open
+              ? '<button class="btn primary" id="againBtn" type="button">Nächste Runde <span class="keys">(Enter)</span></button>'
+              : '<button class="btn" id="repeatBtn" type="button">Alles nochmal abfragen</button>'}
           </div>
         </div>`;
-      $('#againBtn').onclick = startRound;
+      const againBtn = $('#againBtn');
+      if (againBtn) againBtn.onclick = startRound;
+      const repeatBtn = $('#repeatBtn');
+      if (repeatBtn) repeatBtn.onclick = repeatAll;
+    }
+
+    function allDone() {
+      s.phase = 'done';
+      updateBar();
+      stage.className = 'stage';
+      stage.innerHTML = `
+        <div class="summary">
+          <div class="big-check" aria-hidden="true">★</div>
+          <h2>Du kannst alle ${plural(set.cards.length, 'Karte', 'Karten')}!</h2>
+          <p class="muted">Gekonnte Karten kommen im Lernmodus nicht mehr dran.
+            Willst du trotzdem alles nochmal abfragen, zum Beispiel vor dem Test?</p>
+          <div class="row-actions center">
+            <a class="btn" href="#/set/${set.id}">Zur Übersicht</a>
+            <button class="btn primary" id="repeatBtn" type="button">Alles nochmal abfragen</button>
+          </div>
+        </div>`;
+      $('#repeatBtn').onclick = repeatAll;
     }
 
     onKey((e) => {
-      if (e.target === dirSel) return;
-      if (s.phase === 'ask' && s.current.type === 'choice' && /^[1-9]$/.test(e.key)) {
-        const btn = stage.querySelector(`.choice[data-i="${+e.key - 1}"]`);
-        if (btn) { e.preventDefault(); btn.click(); }
-        return;
-      }
-      if (e.key !== 'Enter') return;
-      if (s.phase === 'ask' && s.current.type === 'write') { e.preventDefault(); checkWritten(); }
+      if (e.target === dirSel || e.key !== 'Enter') return;
+      if (s.phase === 'ask') { e.preventDefault(); checkWritten(); }
       else if (s.phase === 'feedback') { e.preventDefault(); next(); }
-      else if (s.phase === 'summary') { e.preventDefault(); startRound(); }
+      else if (s.phase === 'summary' && $('#againBtn')) { e.preventDefault(); startRound(); }
     });
 
     startRound();
