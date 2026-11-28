@@ -1,0 +1,10 @@
+{
+  "name": "free-quiz",
+  "version": "0.1.0",
+  "description": "Lernkarten-App für die Schule: Karteikarten und Lernmodus, läuft direkt im Browser.",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}
