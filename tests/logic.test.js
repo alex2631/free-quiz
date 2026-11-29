@@ -275,3 +275,45 @@ test('fileSlug macht aus dem Titel einen Dateinamen', () => {
   assert.equal(FQ.fileSlug('Café'), 'cafe');
   assert.equal(FQ.fileSlug('???'), 'lernset');
 });
+
+// Hilfsfunktion: Textstücke mit Position wie aus einem PDF, eine Zeile pro Eintrag
+function fakeWords(rows, { leftX = 50, rightX = 400, lineH = 30, charW = 10 } = {}) {
+  const words = [];
+  rows.forEach(([left, right], i) => {
+    const y = 100 + i * lineH * 1.5;
+    for (const [text, startX] of [[left, leftX], [right, rightX]]) {
+      if (!text) continue;
+      let x = startX;
+      for (const w of text.split(' ')) {
+        words.push({ text: w, x0: x, y0: y + (i % 2), x1: x + w.length * charW, y1: y + lineH });
+        x += (w.length + 1) * charW;
+      }
+    }
+  });
+  return words;
+}
+
+test('layoutPairs erkennt zwei Spalten und ordnet Paare zu', () => {
+  const res = FQ.layoutPairs(fakeWords([
+    ['boss', 'Chef'], ['dung, manure', 'Mist'], ['as good as gold', 'sehr brav'], ['brother-in-law', 'Schwager'],
+  ]));
+  assert.equal(res.columns, true);
+  assert.deepEqual(res.pairs, [
+    ['boss', 'Chef'], ['dung, manure', 'Mist'], ['as good as gold', 'sehr brav'], ['brother-in-law', 'Schwager'],
+  ]);
+});
+
+test('layoutPairs hängt umgebrochene Definitionen an die Zeile darüber', () => {
+  const res = FQ.layoutPairs(fakeWords([
+    ['affect', 'betreffen, sich auswirken auf,'], ['', 'beeinflussen'], ['ahead', 'voraus'],
+  ]));
+  assert.deepEqual(res.pairs, [['affect', 'betreffen, sich auswirken auf, beeinflussen'], ['ahead', 'voraus']]);
+});
+
+test('layoutPairs ohne Spalten liefert die Zeilen als Text', () => {
+  const words = fakeWords([['boss - Chef', ''], ['brother-in-law - Schwager', ''], ['wall - Wand', '']]);
+  const res = FQ.layoutPairs(words);
+  assert.equal(res.columns, false);
+  assert.deepEqual(res.lines, ['boss - Chef', 'brother-in-law - Schwager', 'wall - Wand']);
+  assert.deepEqual(FQ.layoutPairs([]), { columns: false, lines: [] });
+});

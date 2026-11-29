@@ -317,6 +317,88 @@
     return size > 0 ? ids.slice(0, size) : ids;
   }
 
+  // ---------- PDF: Spalten aus Text-Positionen erkennen ----------
+
+  // words: [{ text, x0, y0, x1, y1 }] einer PDF-Seite (y wächst nach unten).
+  // Ergebnis: { columns: true, pairs: [[Begriff, Definition], …] } wenn es eine
+  // linke und eine rechte Spalte gibt, sonst { columns: false, lines: [...] }.
+  function layoutPairs(words) {
+    const ws = (words || [])
+      .map((w) => ({ ...w, text: String(w.text || '').trim() }))
+      .filter((w) => w.text && w.x1 > w.x0 && w.y1 > w.y0);
+    if (!ws.length) return { columns: false, lines: [] };
+
+    const heights = ws.map((w) => w.y1 - w.y0).sort((a, b) => a - b);
+    const medH = heights[Math.floor(heights.length / 2)];
+
+    // 1. Wörter zu Zeilen zusammenfassen (gleiche Höhe auf der Seite)
+    ws.sort((a, b) => (a.y0 + a.y1) - (b.y0 + b.y1));
+    const rows = [];
+    for (const w of ws) {
+      const yc = (w.y0 + w.y1) / 2;
+      const last = rows[rows.length - 1];
+      if (last && Math.abs(yc - last.yc) <= medH * 0.55) {
+        last.words.push(w);
+        last.yc = (last.yc * (last.words.length - 1) + yc) / last.words.length;
+      } else {
+        rows.push({ yc, words: [w] });
+      }
+    }
+    rows.forEach((r) => r.words.sort((a, b) => a.x0 - b.x0));
+    const rowText = (list) => list.map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim();
+
+    // 2. Senkrechte Lücke zwischen zwei Spalten suchen
+    const minX = Math.min(...ws.map((w) => w.x0));
+    const maxX = Math.max(...ws.map((w) => w.x1));
+    const width = maxX - minX;
+    const BINS = 400;
+    const binW = width / BINS;
+    const cover = new Array(BINS).fill(0);
+    for (const w of ws) {
+      const a = Math.max(0, Math.floor((w.x0 - minX) / binW));
+      const b = Math.min(BINS - 1, Math.floor((w.x1 - minX) / binW));
+      for (let i = a; i <= b; i++) cover[i]++;
+    }
+    const allowed = Math.floor(rows.length * 0.05); // ein paar Ausreisser erlaubt
+    const minGap = Math.max(medH * 1.1, width * 0.02);
+    let best = null;
+    let start = -1;
+    for (let i = Math.floor(BINS * 0.1); i <= Math.ceil(BINS * 0.9); i++) {
+      const free = i < BINS * 0.9 && cover[i] <= allowed;
+      if (free && start < 0) start = i;
+      if (!free && start >= 0) {
+        const gapW = (i - start) * binW;
+        const center = minX + ((start + i) / 2) * binW;
+        if (gapW >= minGap && (!best || gapW > best.w)) best = { w: gapW, x: center };
+        start = -1;
+      }
+    }
+
+    if (best) {
+      const both = rows.filter((r) => r.words.some((w) => (w.x0 + w.x1) / 2 < best.x)
+        && r.words.some((w) => (w.x0 + w.x1) / 2 >= best.x)).length;
+      if (both >= Math.max(2, rows.length * 0.4)) {
+        const SEP = /^[-–—=:;|]+$/;
+        const pairs = [];
+        for (const r of rows) {
+          const left = rowText(r.words.filter((w) => (w.x0 + w.x1) / 2 < best.x && !SEP.test(w.text)));
+          const right = rowText(r.words.filter((w) => (w.x0 + w.x1) / 2 >= best.x && !SEP.test(w.text)));
+          if (!left && !right) continue;
+          const prev = pairs[pairs.length - 1];
+          // Nur eine Seite gefüllt: umgebrochene Zeile, gehört zur Zeile darüber
+          if (prev && (!left || !right)) {
+            if (left) prev[0] = prev[0] ? `${prev[0]} ${left}` : left;
+            if (right) prev[1] = prev[1] ? `${prev[1]} ${right}` : right;
+          } else {
+            pairs.push([left, right]);
+          }
+        }
+        return { columns: true, pairs };
+      }
+    }
+    return { columns: false, lines: rows.map((r) => rowText(r.words)).filter(Boolean) };
+  }
+
   // ---------- Set teilen ----------
 
   // Nur Titel, Begriffe und Definitionen: kein Fortschritt, keine IDs
@@ -379,7 +461,7 @@
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,
     flashRoundDone, flashAllKnown, flashNextRound,
-    mcOptions, mcSession, shareSetData, fileSlug,
+    mcOptions, mcSession, shareSetData, fileSlug, layoutPairs,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

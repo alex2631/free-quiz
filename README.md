@@ -19,6 +19,10 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
     Grenze zwischen den Blöcken verschieben, Tippfehler direkt korrigieren
   - warnt, wenn die Anzahl Begriffe und Definitionen nicht passt, und markiert vermutliche Fortsetzungszeilen
   - Modus „Zwei Spalten getrennt“: Begriffe und Definitionen in zwei Feldern einfügen
+  - Modus „PDF“: PDF mit einer Vokabelliste auswählen oder hineinziehen
+    - Text wird mit [PDF.js](https://github.com/mozilla/pdf.js) im Browser ausgelesen, nichts wird hochgeladen
+    - linke und rechte Spalte werden über die Position erkannt und als Paare zugeordnet
+    - nur PDFs mit echtem Text, keine eingescannten Bilder
 - **Karteikarten**: umdrehen (Antippen/Leertaste), dann einordnen
   - nach rechts wischen (oder →): **Kann ich**, nach links (oder ←): **Noch lernen**
   - beide Stapel werden gespeichert und in der Set-Übersicht getrennt angezeigt

@@ -202,6 +202,60 @@
     app.classList.add('page-enter');
   }
 
+  // ---------- PDF lesen (PDF.js wird erst geladen, wenn man es braucht) ----------
+
+  const PDF = (() => {
+    const PDFJS_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs';
+    const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs';
+    let loading = null;
+
+    function pdfjs() {
+      if (!loading) {
+        loading = import(PDFJS_URL).then((lib) => {
+          lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+          return lib;
+        }).catch((e) => { loading = null; throw e; });
+      }
+      return loading;
+    }
+
+    // Liefert pro Seite die Textstücke mit Position (für die Spaltenerkennung)
+    async function readPages(file, job, setStatus) {
+      setStatus('PDF wird geöffnet…', 0);
+      const lib = await pdfjs();
+      const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+      const pages = [];
+      const count = Math.min(doc.numPages, 30);
+      for (let n = 1; n <= count; n++) {
+        if (job.cancelled) break;
+        setStatus(`Seite ${n} von ${count} wird gelesen…`, (n - 1) / count);
+        const page = await doc.getPage(n);
+        const viewport = page.getViewport({ scale: 1 });
+        const content = await page.getTextContent();
+        const words = [];
+        for (const item of content.items) {
+          if (!item.str || !item.str.trim()) continue;
+          const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
+          const h = Math.abs(item.height || item.transform[3]) || 10;
+          // Längere Textstücke in Wörter aufteilen, damit Spalten erkannt werden
+          const parts = item.str.split(/(\s{2,}|\t)/).filter((t) => t.trim());
+          const charW = item.width / Math.max(1, item.str.length);
+          let offset = 0;
+          for (const part of parts) {
+            const idx = item.str.indexOf(part, offset);
+            offset = idx + part.length;
+            words.push({ text: part, x0: x + idx * charW, x1: x + (idx + part.length) * charW, y0: y - h, y1: y });
+          }
+        }
+        pages.push(words);
+      }
+      if (doc.numPages > count) toast(`Nur die ersten ${count} Seiten werden gelesen.`);
+      return pages;
+    }
+
+    return { readPages };
+  })();
+
   // ---------- Startseite ----------
 
   function renderHome() {
@@ -417,7 +471,8 @@
         <summary>Vokabeln einfügen</summary>
         <div class="tabs" role="tablist">
           <button class="tab active" type="button" role="tab" data-mode="one" aria-selected="true">Ein Text</button>
-          <button class="tab" type="button" role="tab" data-mode="two" aria-selected="false">Zwei Spalten getrennt</button>
+          <button class="tab" type="button" role="tab" data-mode="two" aria-selected="false">Zwei Spalten<span class="wide-only"> getrennt</span></button>
+          <button class="tab" type="button" role="tab" data-mode="pdf" aria-selected="false">PDF</button>
         </div>
         <div class="tab-pane" data-pane="one">
           <p class="muted small">Kopierten Text hier einfügen (Ctrl+V), z. B. mit PowerToys Text Extractor (<kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>)
@@ -434,6 +489,21 @@
             <label><span>Definitionen</span><textarea id="colDefs" rows="8" placeholder="Chef&#10;bürsten&#10;…"></textarea></label>
           </div>
           <button class="btn" id="colsBtn" type="button">Vorschau anzeigen</button>
+        </div>
+        <div class="tab-pane" data-pane="pdf" hidden>
+          <p class="muted small">PDF mit einer Vokabelliste auswählen, z. B. ein Arbeitsblatt. Free Quiz liest den Text
+            direkt auf deinem Gerät, nichts wird hochgeladen. Begriffe links und Definitionen rechts werden automatisch zugeordnet.</p>
+          <label class="drop-zone" id="dropZone">
+            <input type="file" id="pdfFile" accept="application/pdf,.pdf" multiple hidden>
+            <span class="drop-icon" aria-hidden="true"></span>
+            <strong>PDF auswählen</strong>
+            <span class="muted small">oder hierher ziehen · mehrere PDFs möglich</span>
+          </label>
+          <div class="ocr-status" id="pdfStatus" hidden>
+            <p id="pdfText"></p>
+            <div class="bar thin"><span class="known" id="pdfBar"></span></div>
+            <button class="btn subtle small" id="pdfCancel" type="button">Abbrechen</button>
+          </div>
         </div>
       </details>
       <section id="preview" class="preview" hidden></section>
@@ -556,6 +626,95 @@
       }
       openPreview(terms, defs, false);
     };
+
+    // ----- PDF: Text auslesen, Spalten erkennen, in die Vorschau -----
+
+    let pdfJob = null;
+    const pdfStatus = $('#pdfStatus');
+    const dropZone = $('#dropZone');
+    const isPdf = (f) => f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+
+    function finishPdf(job) {
+      if (pdfJob === job) pdfJob = null;
+      pdfStatus.hidden = true;
+      dropZone.classList.remove('busy');
+    }
+
+    async function importPdfs(files) {
+      files = files.filter(isPdf);
+      if (!files.length) {
+        toast('Bitte eine PDF-Datei auswählen.', true);
+        return;
+      }
+      if (pdfJob) pdfJob.cancelled = true;
+      const job = { cancelled: false };
+      pdfJob = job;
+      const status = (text, frac) => {
+        if (pdfJob !== job || job.cancelled) return;
+        pdfStatus.hidden = false;
+        $('#pdfText').textContent = text;
+        $('#pdfBar').style.width = `${Math.round(Math.max(0, Math.min(1, frac)) * 100)}%`;
+      };
+      importBox.open = true;
+      importBox.querySelector('.tab[data-mode="pdf"]').click();
+      dropZone.classList.add('busy');
+
+      try {
+        const pages = [];
+        for (const file of files) {
+          pages.push(...await PDF.readPages(file, job, status));
+          if (job.cancelled) return;
+        }
+        finishPdf(job);
+        if (!pages.some((words) => words.length)) {
+          toast('In diesem PDF ist kein Text, nur ein Bild (z. B. ein Scan). Das geht leider nicht.', true);
+          return;
+        }
+        usePdfResults(pages.map((words) => FQ.layoutPairs(words)));
+      } catch (err) {
+        if (job.cancelled) return;
+        console.error(err);
+        finishPdf(job);
+        toast('Das PDF konnte nicht gelesen werden. Bist du online? Beim ersten Mal muss der PDF-Leser geladen werden.', true);
+      } finally {
+        if (pdfJob === job) finishPdf(job);
+      }
+    }
+
+    function usePdfResults(results) {
+      if (!results.some((r) => r.columns)) {
+        const text = results.flatMap((r) => r.lines).join('\n');
+        $('#bulk').value = text; // Zum Nachschauen auch im Reiter „Ein Text“
+        analyzeText(text);
+        return;
+      }
+      const pairs = [];
+      results.forEach((r) => {
+        if (r.columns) pairs.push(...r.pairs);
+        else FQ.parseImport(r.lines.join('\n')).cards.forEach((c) => pairs.push([c.term, c.definition]));
+      });
+      openPreview(pairs.map((p) => p[0]), pairs.map((p) => p[1]), false);
+      toast(`${plural(pairs.length, 'Zeile', 'Zeilen')} erkannt. Bitte in der Vorschau prüfen.`);
+    }
+
+    $('#pdfFile').onchange = (e) => {
+      importPdfs([...e.target.files]);
+      e.target.value = '';
+    };
+    $('#pdfCancel').onclick = () => {
+      if (pdfJob) {
+        pdfJob.cancelled = true;
+        finishPdf(pdfJob);
+      }
+    };
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('over');
+      importPdfs([...e.dataTransfer.files]);
+    });
+    cleanup.push(() => { if (pdfJob) pdfJob.cancelled = true; });
 
     // Ctrl+V irgendwo auf der Seite (nicht in einem Feld) = Text einfügen
     const onPaste = (e) => {
