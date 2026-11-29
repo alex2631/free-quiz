@@ -25,19 +25,22 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
     - nur PDFs mit echtem Text, keine eingescannten Bilder
 - **Karteikarten**: umdrehen (Antippen/Leertaste), dann einordnen
   - nach rechts wischen (oder →): **Kann ich**, nach links (oder ←): **Noch lernen**
-  - beide Stapel werden gespeichert und in der Set-Übersicht getrennt angezeigt
+  - „Kann ich“ zählt als **gekonnt**, „Noch lernen“ als **am Lernen**
   - nach jeder Runde kommen nur die „Noch lernen“-Karten nochmal, bis alle sitzen
   - Rückgängig (↶ oder Rücktaste), mischen, Seiten tauschen
-- **Lernen**: Antwort wird eingetippt, Runden mit 10, 20 oder allen offenen Karten (Auswahl beim Start)
+- **Lernen**: Antwort wird eingetippt
+  - beim Start wie bei den Karteikarten: Stapel „Noch lernen“ / „Kann ich“, dann **alle** oder nur die **noch zu lernenden** Karten üben; 10, 20 oder alle pro Runde
   - beim ersten Versuch richtig = **gekonnt**, kommt nicht mehr dran (praktisch bei vielen Vokabeln)
   - falsche Karten kommen in derselben Runde nochmal und in der nächsten Runde zuerst
   - erkennt kleine Tippfehler („Fast!“) und erlaubt „Ich hatte recht“
   - mehrere richtige Antworten mit `/` trennen: `fast / quick`
-  - wenn alles gekonnt ist: „Alles nochmal abfragen“, z. B. vor dem Test
+  - wenn alles gekonnt ist: „Alle Karten“ fragt nochmal alles ab, z. B. vor dem Test
 - **Multiple Choice**: eigener Modus, richtige Antwort aus 4 Möglichkeiten wählen (Tasten 1–4)
   - falsche Antworten kommen aus demselben Set
-  - 10, 20 oder alle Fragen; am Ende „Falsche nochmal“
-  - zählt nicht zum Lernfortschritt, man kann beliebig oft üben
+  - gleiche Startauswahl wie beim Lernen: alle oder nur noch zu lernende, 10, 20 oder alle Fragen; am Ende „Falsche nochmal“
+  - richtig = gekonnt, falsch = am Lernen
+- **Ein gemeinsamer Fortschritt** für Karteikarten, Lernen und Multiple Choice: jede Karte ist
+  **Neu**, **Am Lernen** oder **Gekonnt**, egal in welchem Modus man übt; die Set-Übersicht zeigt die Karten danach gruppiert
 - **Set teilen**: Knopf „Teilen“ auf der Set-Seite, verschickt nur Begriffe und Definitionen, ohne Fortschritt
   - am Handy über das Teilen-Menü (WhatsApp, Mail, …), am PC als Datei
   - die andere Person lädt die Datei auf der Startseite mit „Datei laden“

@@ -16,13 +16,19 @@
   const app = document.getElementById('app');
   let data = Store.load();
   // Ältere gespeicherte Daten auf das aktuelle Format bringen
-  data.sets.forEach((set) => set.cards.forEach((c) => { c.progress = FQ.validProgress(c.progress); }));
+  // und die alten Karteikarten-Stapel in den gemeinsamen Fortschritt übernehmen
+  let migrated = false;
+  data.sets.forEach((set) => set.cards.forEach((c) => {
+    c.progress = FQ.mergeFlash(c.progress, c.flash);
+    if ('flash' in c) { delete c.flash; migrated = true; }
+  }));
   let cleanup = []; // wird beim Seitenwechsel aufgeräumt (Tasten, Timer)
 
   // ---------- Hilfsfunktionen ----------
 
   const $ = (sel) => app.querySelector(sel);
   const save = () => Store.save(data);
+  if (migrated) save();
   const findSet = (id) => data.sets.find((s) => s.id === id);
   const touch = (set) => { set.updated = Date.now(); save(); };
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -56,11 +62,12 @@
     </div>`;
   }
 
-  // Status im Lernmodus als kleines Etikett
+  // Fortschritt einer Karte als kleines Etikett (gleich für alle Modi)
   function learnState(card) {
-    if (!card.progress) return '<span class="pill new" title="Im Lernmodus noch nicht abgefragt">neu</span>';
-    if (card.progress.known) return '<span class="pill known" title="Im Lernmodus gekonnt">gekonnt</span>';
-    return '<span class="pill learning" title="Im Lernmodus noch nicht gekonnt">üben</span>';
+    const st = FQ.cardState(card);
+    if (st === 'new') return '<span class="pill new" title="Noch nicht geübt">neu</span>';
+    if (st === 'known') return '<span class="pill known" title="Gekonnt">gekonnt</span>';
+    return '<span class="pill learning" title="Am Lernen">üben</span>';
   }
 
   const DEMO_PAIRS = [
@@ -81,7 +88,7 @@
     return {
       id: FQ.uid(),
       title,
-      cards: cards.map((c) => ({ id: FQ.uid(), term: c.term, definition: c.definition, progress: null, flash: null })),
+      cards: cards.map((c) => ({ id: FQ.uid(), term: c.term, definition: c.definition, progress: null })),
       created: now,
       updated: now,
     };
@@ -256,6 +263,62 @@
     return { readPages };
   })();
 
+  // ---------- Startauswahl (Karteikarten, Lernen, Multiple Choice) ----------
+
+  function piles(learning, known) {
+    return `<div class="pile-stats">
+      <div class="pile learning"><span class="num">${learning}</span>Noch lernen</div>
+      <div class="pile known"><span class="num">${known}</span>Kann ich</div>
+    </div>`;
+  }
+
+  // Wie bei den Karteikarten: Stapel anzeigen, dann alle oder nur die noch
+  // nicht gekonnten Karten üben. sizeKey: gespeicherte Rundengrösse (0 = alle).
+  function practiceStart(stage, set, { title, intro, sizeKey, sizeLabel, onStart }) {
+    const all = set.cards.map((c) => c.id);
+    const todo = set.cards.filter((c) => !FQ.isKnown(c)).map((c) => c.id);
+    const known = all.length - todo.length;
+    const sizes = [10, 20].filter((x) => x < all.length);
+    let size = Number(data.settings[sizeKey] ?? 10);
+    if (size && !sizes.includes(size)) size = 0;
+
+    stage.className = 'stage q-enter';
+    stage.innerHTML = `
+      <div class="mc-start">
+        <h2>${title}</h2>
+        ${piles(todo.length, known)}
+        <p class="muted">${todo.length
+          ? (known ? 'Übe die Karten, die du noch nicht kannst, oder geh alle nochmal durch.' : intro)
+          : 'Du kannst schon alle Karten. Willst du sie nochmal durchgehen?'}</p>
+        ${sizes.length ? `
+          <p class="mc-size-label">${sizeLabel}</p>
+          <div class="seg" role="group" aria-label="${sizeLabel}">
+            ${sizes.map((x) => `<button type="button" data-size="${x}">${x}</button>`).join('')}
+            <button type="button" data-size="0">Alle</button>
+          </div>` : ''}
+        <div class="row-actions center start-actions">
+          <button class="btn ${todo.length ? '' : 'primary'}" id="allBtn" type="button">Alle ${plural(all.length, 'Karte', 'Karten')}</button>
+          ${todo.length ? `<button class="btn primary" id="todoBtn" type="button">Noch zu lernende üben (${todo.length})</button>` : ''}
+        </div>
+      </div>`;
+
+    const markSize = () => stage.querySelectorAll('.seg button').forEach((b) => {
+      b.setAttribute('aria-pressed', Number(b.dataset.size) === size);
+    });
+    stage.querySelectorAll('.seg button').forEach((b) => {
+      b.onclick = () => {
+        size = Number(b.dataset.size);
+        data.settings[sizeKey] = size;
+        save();
+        markSize();
+      };
+    });
+    markSize();
+    stage.querySelector('#allBtn').onclick = () => onStart('all', all, size);
+    const todoBtn = stage.querySelector('#todoBtn');
+    if (todoBtn) todoBtn.onclick = () => onStart('todo', todo, size);
+  }
+
   // ---------- Startseite ----------
 
   function renderHome() {
@@ -425,19 +488,19 @@
     if (resetBtn) resetBtn.onclick = async () => {
       const ok = await confirmDialog({
         title: 'Lernfortschritt zurücksetzen?',
-        text: 'Alle Karten gelten dann wieder als neu, auch die Stapel „Kann ich“ und „Noch lernen“.',
+        text: 'Alle Karten gelten dann wieder als neu, in allen Modi.',
         confirmLabel: 'Zurücksetzen',
         danger: true,
       });
       if (!ok) return;
-      set.cards.forEach((c) => { c.progress = null; c.flash = null; });
+      set.cards.forEach((c) => { c.progress = null; });
       touch(set);
       renderSet(set);
       toast('Fortschritt zurückgesetzt.');
     };
   }
 
-  // Kartenliste, aufgeteilt in die Stapel aus den Karteikarten
+  // Kartenliste, aufgeteilt nach Fortschritt (Am Lernen / Gekonnt / Neu)
   function cardGroups(cards, fc) {
     const list = (items) => `<ul class="card-list">
       ${items.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span>${learnState(c)}</li>`).join('')}
@@ -446,9 +509,9 @@
       return `<h2>${plural(cards.length, 'Karte', 'Karten')}</h2>${list(cards)}`;
     }
     const groups = [
-      ['learning', 'Noch zu lernen', cards.filter((c) => c.flash === 'learning')],
-      ['known', 'Kann ich', cards.filter((c) => c.flash === 'known')],
-      ['unseen', 'Noch nicht eingeordnet', cards.filter((c) => c.flash !== 'known' && c.flash !== 'learning')],
+      ['learning', 'Am Lernen', cards.filter((c) => FQ.cardState(c) === 'learning')],
+      ['known', 'Gekonnt', cards.filter((c) => FQ.cardState(c) === 'known')],
+      ['unseen', 'Neu', cards.filter((c) => FQ.cardState(c) === 'new')],
     ];
     return groups.filter(([, , items]) => items.length).map(([key, title, items]) => `
       <h2 class="group-head ${key}"><span class="dot"></span>${title} <span class="muted">${items.length}</span></h2>
@@ -485,8 +548,8 @@
           <p class="muted small">Am zuverlässigsten: Markiere mit <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> zuerst nur die Spalte
             mit den Begriffen und füge sie links ein, dann die Spalte mit den Definitionen rechts. Eine Zeile pro Vokabel.</p>
           <div class="two-cols">
-            <label><span>Begriffe</span><textarea id="colTerms" rows="8" placeholder="boss&#10;brush&#10;…"></textarea></label>
-            <label><span>Definitionen</span><textarea id="colDefs" rows="8" placeholder="Chef&#10;bürsten&#10;…"></textarea></label>
+            <label><span>Begriffe</span><textarea id="colTerms" rows="8" placeholder="boss&#10;bürsten&#10;…"></textarea></label>
+            <label><span>Definitionen</span><textarea id="colDefs" rows="8" placeholder="Chef&#10;brush&#10;…"></textarea></label>
           </div>
           <button class="btn" id="colsBtn" type="button">Vorschau anzeigen</button>
         </div>
@@ -907,7 +970,6 @@
           term: c.term,
           definition: c.definition,
           progress: unchanged ? prev.progress : null,
-          flash: unchanged ? prev.flash || null : null,
         };
       });
 
@@ -951,20 +1013,13 @@
       <div class="fc-wrap" id="fc"></div>`;
     const wrap = $('#fc');
 
-    function piles(learning, known) {
-      return `<div class="pile-stats">
-        <div class="pile learning"><span class="num">${learning}</span>Noch lernen</div>
-        <div class="pile known"><span class="num">${known}</span>Kann ich</div>
-      </div>`;
-    }
-
     // ----- Startauswahl -----
 
     function startScreen() {
       const counts = FQ.flashCounts(set.cards);
       if (!counts.known) return start(allIds()); // noch nichts gekonnt -> direkt alle
       phase = 'start';
-      const todo = set.cards.filter((c) => c.flash !== 'known').map((c) => c.id);
+      const todo = set.cards.filter((c) => !FQ.isKnown(c)).map((c) => c.id);
       wrap.innerHTML = `
         <div class="stage summary">
           <h2>Karteikarten</h2>
@@ -1128,8 +1183,8 @@
       cardEl.style.opacity = 0;
 
       flyTimer = setTimeout(() => {
-        FQ.flashMark(s, status, card.flash || null);
-        card.flash = status;
+        FQ.flashMark(s, status, card.progress);
+        card.progress = FQ.markCard(card.progress, status === 'known');
         touch(set);
         resetCard();
         busy = false;
@@ -1146,7 +1201,7 @@
     function undo() {
       if (busy || !s || !s.history.length) return;
       const last = FQ.flashUndo(s);
-      byId.get(last.id).flash = last.prev;
+      byId.get(last.id).progress = last.prev;
       touch(set);
       if (phase !== 'play') renderPlay();
       else { resetCard(); show(); }
@@ -1232,6 +1287,7 @@
     const s = {
       queue: [], roundIds: [], firstTry: new Map(),
       current: null, phase: 'ask', undo: null, timer: null, size: 10,
+      mode: 'todo', pool: new Set(), done: new Set(), // done = in dieser Übung schon richtig
     };
     cleanup.push(() => clearTimeout(s.timer));
 
@@ -1259,38 +1315,36 @@
       dirSel.blur();
     };
 
-    // Vor dem Start: wie viele Karten pro Runde?
+    // Vor dem Start: alle oder nur noch zu lernende, wie viele pro Runde?
     function startScreen() {
-      const open = set.cards.filter((c) => !FQ.isKnown(c)).length;
-      if (open <= 10) return startRound();
       s.phase = 'start';
       $('#roundBar').style.width = '0%';
-      const sizes = [10, 20].filter((x) => x < open);
-      stage.className = 'stage q-enter';
-      stage.innerHTML = `
-        <div class="mc-start">
-          <h2>Lernen</h2>
-          <p class="muted">${open} von ${plural(set.cards.length, 'Karte', 'Karten')} sind noch zu lernen.
-            Gekonnte Karten kommen nicht mehr dran.</p>
-          <p class="mc-size-label">Wie viele Karten pro Runde?</p>
-          <div class="row-actions center">
-            ${sizes.map((x) => `<button class="btn${x === 10 ? ' primary' : ''}" type="button" data-size="${x}">${x}</button>`).join('')}
-            <button class="btn" type="button" data-size="0">Alle ${open}</button>
-          </div>
-        </div>`;
-      stage.querySelectorAll('[data-size]').forEach((b) => {
-        b.onclick = () => {
-          s.size = Number(b.dataset.size) || Infinity;
+      practiceStart(stage, set, {
+        title: 'Lernen',
+        intro: 'Tippe die Antworten ein. Was du beim ersten Versuch richtig hast, zählt als gekonnt.',
+        sizeKey: 'learnSize',
+        sizeLabel: 'Karten pro Runde',
+        onStart: (mode, ids, size) => {
+          s.mode = mode;
+          s.pool = new Set(ids);
+          s.done = new Set();
+          s.size = size || Infinity;
           startRound();
-        };
+        },
       });
     }
 
+    // Karten, die in dieser Übung noch drankommen
+    function openCards() {
+      return set.cards.filter((c) => s.pool.has(c.id) && !s.done.has(c.id)
+        && (s.mode === 'all' || !FQ.isKnown(c)));
+    }
+
     function startRound() {
-      s.queue = FQ.pickSession(set.cards, { size: s.size });
+      s.queue = FQ.pickSession(openCards(), { size: s.size, includeKnown: true });
       s.roundIds = [...s.queue];
       s.firstTry = new Map();
-      if (!s.queue.length) return allDone();
+      if (!s.queue.length) return startScreen();
       ask();
     }
 
@@ -1356,6 +1410,7 @@
       card.progress = FQ.applyResult(card.progress, correct, firstAttempt);
       touch(set);
       if (firstAttempt) s.firstTry.set(card.id, correct);
+      if (firstAttempt && correct) s.done.add(card.id);
       s.queue.shift();
       // Falsche Karten kommen in dieser Runde nach zwei anderen nochmal dran
       if (!correct) s.queue.splice(Math.min(2, s.queue.length), 0, card.id);
@@ -1395,7 +1450,7 @@
     function overrideAnswer() {
       const { card, prev, firstAttempt } = s.undo;
       card.progress = FQ.applyResult(prev, true, firstAttempt);
-      if (firstAttempt) s.firstTry.set(card.id, true);
+      if (firstAttempt) { s.firstTry.set(card.id, true); s.done.add(card.id); }
       const idx = s.queue.indexOf(card.id);
       if (idx !== -1) s.queue.splice(idx, 1);
       touch(set);
@@ -1407,13 +1462,6 @@
       ask();
     }
 
-    // Gekonnte Karten wieder freigeben, um alles nochmal abzufragen
-    function repeatAll() {
-      set.cards.forEach((c) => { if (c.progress) c.progress.known = false; });
-      touch(set);
-      startScreen();
-    }
-
     function summary() {
       s.phase = 'summary';
       const total = s.roundIds.length;
@@ -1421,12 +1469,12 @@
       const missed = s.roundIds.filter((id) => !s.firstTry.get(id))
         .map((id) => set.cards.find((c) => c.id === id));
       const st = FQ.setStats(set.cards);
-      const open = st.total - st.known;
+      const open = openCards().length;
       stage.className = 'stage';
       stage.innerHTML = `
         <div class="summary">
           <div class="big-check ${open ? 'partial' : ''}" aria-hidden="true">${open ? '✓' : '★'}</div>
-          <h2>${open ? (right === total ? 'Perfekte Runde!' : 'Runde geschafft!') : 'Du kannst jetzt alle Karten!'}</h2>
+          <h2>${open ? (right === total ? 'Perfekte Runde!' : 'Runde geschafft!') : (s.mode === 'all' ? 'Alle Karten geschafft!' : 'Du kannst jetzt alle Karten!')}</h2>
           <p><strong>${right} von ${total}</strong> beim ersten Versuch richtig${right ? '. Die kommen nicht mehr dran.' : '.'}</p>
           ${missed.length ? `
             <h3>Kommen in der nächsten Runde wieder</h3>
@@ -1434,37 +1482,19 @@
               ${missed.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span></li>`).join('')}
             </ul>` : ''}
           ${progressBar(st, 'large')}
-          <p class="muted">${st.known} von ${plural(st.total, 'Karte', 'Karten')} gekonnt${open ? `, noch ${open} zu lernen` : ''}.</p>
+          <p class="muted">${st.known} von ${plural(st.total, 'Karte', 'Karten')} gekonnt${open ? `, in dieser Übung noch ${open} offen` : ''}.</p>
           <div class="row-actions center">
             <a class="btn" href="#/set/${set.id}">Zur Übersicht</a>
             ${open
               ? '<button class="btn primary" id="againBtn" type="button">Nächste Runde <span class="keys">(Enter)</span></button>'
-              : '<button class="btn" id="repeatBtn" type="button">Alles nochmal abfragen</button>'}
+              : '<button class="btn" id="repeatBtn" type="button">Nochmal üben</button>'}
           </div>
         </div>`;
       const againBtn = $('#againBtn');
       if (againBtn) againBtn.onclick = startRound;
       if (!open || right === total) confetti();
       const repeatBtn = $('#repeatBtn');
-      if (repeatBtn) repeatBtn.onclick = repeatAll;
-    }
-
-    function allDone() {
-      s.phase = 'done';
-      updateBar();
-      stage.className = 'stage';
-      stage.innerHTML = `
-        <div class="summary">
-          <div class="big-check" aria-hidden="true">★</div>
-          <h2>Du kannst alle ${plural(set.cards.length, 'Karte', 'Karten')}!</h2>
-          <p class="muted">Gekonnte Karten kommen im Lernmodus nicht mehr dran.
-            Willst du trotzdem alles nochmal abfragen, zum Beispiel vor dem Test?</p>
-          <div class="row-actions center">
-            <a class="btn" href="#/set/${set.id}">Zur Übersicht</a>
-            <button class="btn primary" id="repeatBtn" type="button">Alles nochmal abfragen</button>
-          </div>
-        </div>`;
-      $('#repeatBtn').onclick = repeatAll;
+      if (repeatBtn) repeatBtn.onclick = startScreen;
     }
 
     onKey((e) => {
@@ -1477,7 +1507,7 @@
     startScreen();
   }
 
-  // ---------- Multiple Choice (eigener Modus, ändert den Lernfortschritt nicht) ----------
+  // ---------- Multiple Choice (zählt zum gemeinsamen Fortschritt) ----------
 
   function renderChoice(set) {
     if (set.cards.length < 2) { location.hash = `#/set/${set.id}`; return; }
@@ -1523,22 +1553,15 @@
       s.ids = [];
       s.results = [];
       updateBar();
-      const n = set.cards.length;
-      const sizes = [10, 20].filter((x) => x < n);
-      stage.className = 'stage q-enter';
-      stage.innerHTML = `
-        <div class="mc-start">
-          <h2>Multiple Choice</h2>
-          <p class="muted">Wähle bei jeder Frage die richtige Antwort aus. Das zählt nicht zum Lernfortschritt,
-            du kannst also so oft üben, wie du willst.</p>
-          <p class="mc-size-label">Wie viele Fragen?</p>
-          <div class="row-actions center">
-            ${sizes.map((x) => `<button class="btn" type="button" data-size="${x}">${x}</button>`).join('')}
-            <button class="btn primary" type="button" data-size="0">Alle ${n}</button>
-          </div>
-        </div>`;
-      stage.querySelectorAll('[data-size]').forEach((b) => {
-        b.onclick = () => start(FQ.mcSession(set.cards, { size: Number(b.dataset.size) }));
+      practiceStart(stage, set, {
+        title: 'Multiple Choice',
+        intro: 'Wähle bei jeder Frage die richtige Antwort aus. Richtig zählt als gekonnt, falsch als „Am Lernen“.',
+        sizeKey: 'mcSize',
+        sizeLabel: 'Anzahl Fragen',
+        onStart: (mode, ids, size) => {
+          const pool = new Set(ids);
+          start(FQ.mcSession(set.cards.filter((c) => pool.has(c.id)), { size }));
+        },
       });
     }
 
@@ -1591,6 +1614,8 @@
       const { card, answer, options } = s.current;
       const correct = i >= 0 && options[i] === answer;
       s.results.push({ id: card.id, correct });
+      card.progress = FQ.markCard(card.progress, correct);
+      touch(set);
       s.pos++;
 
       stage.querySelectorAll('.mc-option').forEach((b, j) => {

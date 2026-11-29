@@ -525,6 +525,18 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 .mc-start h2 { margin-top: 0; }
 .mc-size-label { font-weight: 650; margin: 1.4rem 0 0.2rem; }
 .mc-counter { font-variant-numeric: tabular-nums; }
+.seg {
+  display: inline-flex; gap: 0.25rem; padding: 0.25rem; margin-top: 0.4rem;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+}
+.seg button {
+  min-width: 3.4rem; padding: 0.45rem 0.9rem; border: 0; border-radius: 9px; cursor: pointer;
+  font: inherit; font-weight: 650; color: var(--muted); background: transparent;
+  transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--brand); box-shadow: var(--shadow); }
+.start-actions { margin-top: 1.4rem; }
 
 .mc-options { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; margin-top: 0.8rem; }
 .mc-option {

@@ -208,11 +208,13 @@
 
   // Karten für eine Runde: nur noch nicht gekonnte. Zuerst die, die schon
   // mal falsch waren, dann neue.
-  function pickSession(cards, { size = 10, rand = Math.random } = {}) {
+  // includeKnown: auch gekonnte Karten (wenn man alle nochmal üben will), die kommen zuletzt
+  function pickSession(cards, { size = 10, rand = Math.random, includeKnown = false } = {}) {
     const open = cards.filter((c) => !isKnown(c));
     const learning = shuffle(open.filter((c) => c.progress), rand);
     const fresh = shuffle(open.filter((c) => !c.progress), rand);
-    return shuffle(learning.concat(fresh).slice(0, size), rand).map((c) => c.id);
+    const known = includeKnown ? shuffle(cards.filter(isKnown), rand) : [];
+    return shuffle(learning.concat(fresh, known).slice(0, size), rand).map((c) => c.id);
   }
 
   function setStats(cards) {
@@ -232,16 +234,38 @@
     return { known, seen: Math.max(0, Math.floor(Number(p.seen)) || 0) };
   }
 
+  // Früher hatten die Karteikarten einen eigenen Stapel (card.flash). Jetzt gibt es
+  // nur noch einen Fortschritt für alle Modi: gekonnt, wenn eins von beiden es sagt.
+  function mergeFlash(progress, flash) {
+    const p = validProgress(progress);
+    if (flash === 'known') return { known: true, seen: Math.max(1, p ? p.seen : 0) };
+    if (flash === 'learning' && !p) return { known: false, seen: 1 };
+    return p;
+  }
+
+  // Ein Ergebnis aus Karteikarten (Kann ich / Noch lernen) oder Multiple Choice
+  function markCard(progress, known) {
+    const p = progress || { known: false, seen: 0 };
+    return { known: !!known, seen: (p.seen || 0) + 1 };
+  }
+
+  // 'new' | 'learning' | 'known' – gleich in allen Modi und in der Übersicht
+  function cardState(card) {
+    if (!card.progress) return 'new';
+    return card.progress.known ? 'known' : 'learning';
+  }
+
   // ---------- Karteikarten: "Kann ich" / "Noch lernen" ----------
-  // Jede Karte hat card.flash = 'known' | 'learning' | null (noch nicht eingeordnet).
+  // "Kann ich" = gekonnt, "Noch lernen" = am Lernen (derselbe Fortschritt wie beim Lernen).
 
   const FLASH_STATES = ['known', 'learning'];
 
   function flashCounts(cards) {
     const c = { known: 0, learning: 0, unseen: 0 };
     for (const card of cards) {
-      if (card.flash === 'known') c.known++;
-      else if (card.flash === 'learning') c.learning++;
+      const st = cardState(card);
+      if (st === 'known') c.known++;
+      else if (st === 'learning') c.learning++;
       else c.unseen++;
     }
     return c;
@@ -439,8 +463,7 @@
             usedCardIds.add(cid);
             return {
               id: cid, term: c.term, definition: c.definition,
-              progress: validProgress(c.progress),
-              flash: FLASH_STATES.includes(c.flash) ? c.flash : null,
+              progress: mergeFlash(c.progress, c.flash),
             };
           });
         const title = typeof s.title === 'string' && s.title.trim() ? s.title.trim().slice(0, 120) : 'Ohne Titel';
@@ -457,6 +480,7 @@
   const api = {
     uid, shuffle, parseImport, normalize, levenshtein, checkAnswer,
     isKnown, applyResult, pickSession, setStats, validProgress, sanitizeImport,
+    mergeFlash, markCard, cardState,
     cleanLines, looksLikeBlocks, splitBlocks, columnPairs, mergeLine, removeLine,
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,

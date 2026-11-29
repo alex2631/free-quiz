@@ -111,9 +111,27 @@ test('sanitizeImport prüft fremde Daten und vergibt neue IDs bei Konflikten', (
   assert.throws(() => FQ.sanitizeImport({ foo: 1 }));
 });
 
-test('flashCounts zählt Kann ich, Noch lernen und nicht eingeordnet', () => {
-  const c = FQ.flashCounts([{ flash: 'known' }, { flash: 'learning' }, { flash: 'learning' }, {}, { flash: null }]);
+test('flashCounts zählt nach dem gemeinsamen Fortschritt', () => {
+  const k = { known: true, seen: 1 };
+  const l = { known: false, seen: 2 };
+  const c = FQ.flashCounts([{ progress: k }, { progress: l }, { progress: l }, {}, { progress: null }]);
   assert.deepEqual(c, { known: 1, learning: 2, unseen: 2 });
+  assert.deepEqual([{ progress: k }, { progress: l }, {}].map(FQ.cardState), ['known', 'learning', 'new']);
+});
+
+test('markCard: Karteikarten und Multiple Choice setzen denselben Fortschritt', () => {
+  assert.deepEqual(FQ.markCard(null, true), { known: true, seen: 1 });
+  assert.deepEqual(FQ.markCard({ known: true, seen: 3 }, false), { known: false, seen: 4 });
+  assert.deepEqual(FQ.markCard({ known: false, seen: 1 }, true), { known: true, seen: 2 });
+});
+
+test('mergeFlash übernimmt alte Karteikarten-Stapel in den Fortschritt', () => {
+  assert.deepEqual(FQ.mergeFlash(null, 'known'), { known: true, seen: 1 });
+  assert.deepEqual(FQ.mergeFlash({ known: false, seen: 4 }, 'known'), { known: true, seen: 4 });
+  assert.deepEqual(FQ.mergeFlash(null, 'learning'), { known: false, seen: 1 });
+  assert.deepEqual(FQ.mergeFlash({ known: true, seen: 2 }, 'learning'), { known: true, seen: 2 });
+  assert.equal(FQ.mergeFlash(null, null), null);
+  assert.equal(FQ.mergeFlash(null, 'quatsch'), null);
 });
 
 test('Karteikarten-Schleife: nicht gekonnte Karten kommen so lange wieder, bis alle sitzen', () => {
@@ -159,13 +177,14 @@ test('flashUndo nimmt die letzte Einordnung zurück', () => {
   assert.equal(s.pos, 0);
 });
 
-test('sanitizeImport behält gültige Karteikarten-Stapel', () => {
+test('sanitizeImport übernimmt alte Karteikarten-Stapel in den Fortschritt', () => {
   const [set] = FQ.sanitizeImport({ sets: [{ cards: [
     { term: 'a', definition: 'b', flash: 'known' },
     { term: 'c', definition: 'd', flash: 'quatsch' },
   ] }] });
-  assert.equal(set.cards[0].flash, 'known');
-  assert.equal(set.cards[1].flash, null);
+  assert.deepEqual(set.cards[0].progress, { known: true, seen: 1 });
+  assert.equal(set.cards[1].progress, null);
+  assert.ok(!('flash' in set.cards[0]));
 });
 
 // ---------- Import aus zwei Spalten (Text aus PowerToys Text Extractor) ----------
@@ -266,7 +285,7 @@ test('shareSetData verschickt nur Begriffe und Definitionen, ohne Fortschritt', 
   const [loaded] = FQ.sanitizeImport(JSON.parse(JSON.stringify(payload)), ['set12345']);
   assert.equal(loaded.title, 'Englisch Unit 3');
   assert.equal(loaded.cards.length, 2);
-  loaded.cards.forEach((c) => { assert.equal(c.progress, null); assert.equal(c.flash, null); });
+  loaded.cards.forEach((c) => { assert.equal(c.progress, null); assert.ok(!('flash' in c)); });
 });
 
 test('fileSlug macht aus dem Titel einen Dateinamen', () => {
@@ -316,4 +335,17 @@ test('layoutPairs ohne Spalten liefert die Zeilen als Text', () => {
   assert.equal(res.columns, false);
   assert.deepEqual(res.lines, ['boss - Chef', 'brother-in-law - Schwager', 'wall - Wand']);
   assert.deepEqual(FQ.layoutPairs([]), { columns: false, lines: [] });
+});
+
+test('pickSession mit includeKnown nimmt auch gekonnte Karten, die kommen zuletzt', () => {
+  const cards = [
+    { id: 'k1', progress: { known: true, seen: 1 } },
+    { id: 'k2', progress: { known: true, seen: 1 } },
+    { id: 'l1', progress: { known: false, seen: 2 } },
+    { id: 'n1', progress: null },
+  ];
+  assert.deepEqual(FQ.pickSession(cards, { size: 10 }).sort(), ['l1', 'n1']);
+  assert.deepEqual(FQ.pickSession(cards, { size: 10, includeKnown: true }).sort(), ['k1', 'k2', 'l1', 'n1']);
+  // Bei kleiner Runde zuerst die nicht gekonnten
+  assert.deepEqual(FQ.pickSession(cards, { size: 2, includeKnown: true }).sort(), ['l1', 'n1']);
 });
