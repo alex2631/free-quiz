@@ -1847,7 +1847,7 @@
         <div class="cookie-buttons">
           <button class="btn primary" type="button" data-choice="all">Alle akzeptieren</button>
           <button class="btn" type="button" data-choice="save">Auswahl speichern</button>
-          <button class="btn primary" type="button" data-choice="none">Alle ablehnen</button>
+          <button class="btn" type="button" data-choice="none">Alle ablehnen</button>
         </div>
       </div>`;
     gate.querySelectorAll('[data-choice]').forEach((b) => {
