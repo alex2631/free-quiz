@@ -1718,7 +1718,12 @@
   const readStore = (key) => { try { return localStorage.getItem(key); } catch (e) { return null; } };
   const writeStore = (key, value) => { try { localStorage.setItem(key, value); } catch (e) { /* egal */ } };
 
+  // Nur „Ja“ wird gespeichert. Nach „Nein“ kommt die Frage beim Neuladen wieder.
   let age = FQ.parseAge(readStore(AGE_KEY));
+  if (age === 'minor') {
+    age = null;
+    try { localStorage.removeItem(AGE_KEY); } catch (e) { /* egal */ }
+  }
   let consent = FQ.parseConsent(readStore(CONSENT_KEY), CONSENT_CATEGORIES);
   let bannerOpen = false; // auch nach der Auswahl über „Cookie-Einstellungen“ zu öffnen
   let analyticsLoaded = false;
@@ -1800,7 +1805,7 @@
     gate.querySelectorAll('[data-age]').forEach((b) => {
       b.onclick = () => {
         age = b.dataset.age;
-        writeStore(AGE_KEY, age);
+        if (age === 'adult') writeStore(AGE_KEY, age);
         updateGate();
       };
     });
@@ -1916,8 +1921,8 @@
           Deine Auswahl kannst du jederzeit unten über <strong>„Cookie-Einstellungen“</strong> ändern.</p>
 
         <h2>7. Altersgrenze</h2>
-        <p>Free Quiz richtet sich an Personen ab 18 Jahren. Beim ersten Besuch fragen wir danach; die Angabe wird nur
-          in deinem Browser gespeichert und nicht überprüft.</p>
+        <p>Free Quiz richtet sich an Personen ab 18 Jahren. Beim ersten Besuch fragen wir danach. Ein „Ja“ wird nur
+          in deinem Browser gespeichert und nicht überprüft; ein „Nein“ wird nicht gespeichert.</p>
 
         <h2>8. Deine Rechte</h2>
         <p>Nach dem Schweizer Datenschutzgesetz (DSG) kannst du Auskunft über deine Daten verlangen und ihre Berichtigung

@@ -47,7 +47,7 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 - **Beispiel-Set** mit 30 Englisch-Vokabeln zum Ausprobieren
 
 - **Altersabfrage, Cookie-Banner, Datenschutz**
-  - beim ersten Besuch: „Bist du 18 Jahre oder älter?“; bei „Nein“ wird der Zugang gesperrt
+  - beim ersten Besuch: „Bist du 18 Jahre oder älter?“; bei „Nein“ wird der Zugang gesperrt (nicht gespeichert: nach dem Neuladen kommt die Frage wieder; „Ja“ wird gespeichert)
   - danach Cookie-Banner mit „Notwendig“ (immer aktiv) und „Statistik“ (nicht vorausgewählt),
     Knöpfe „Alle akzeptieren“ und „Alle ablehnen“ gleich farbig, dazwischen „Auswahl speichern“
   - im Footer: „Datenschutz“ (Seite `#/datenschutz`) und „Cookie-Einstellungen“ zum Ändern der Auswahl
