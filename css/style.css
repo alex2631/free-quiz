@@ -600,6 +600,78 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
   .tab { padding-left: 0.6rem; padding-right: 0.6rem; }
 }
 
+/* ---------- Footer, Altersabfrage, Cookie-Banner, Datenschutz ---------- */
+
+.site-footer {
+  display: flex; justify-content: center; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+  padding: 1.2rem 1rem 2rem; font-size: 0.88rem; color: var(--muted);
+}
+.site-footer a, .link-btn { color: var(--muted); }
+.link-btn {
+  border: 0; background: none; padding: 0; font: inherit; cursor: pointer; text-decoration: underline;
+}
+.site-footer a:hover, .link-btn:hover { color: var(--text); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+body.gate-locked { overflow: hidden; }
+.gate { position: fixed; inset: 0; z-index: 250; display: grid; padding: 1rem; overflow-y: auto; }
+.gate-full { place-items: center; background: var(--bg); }
+.gate-sheet {
+  place-items: center; background: rgba(10, 16, 13, 0.5); backdrop-filter: blur(3px);
+  animation: fade-in 0.2s ease both;
+}
+.gate-card, .cookie-card {
+  width: min(480px, 100%); padding: 1.6rem; border-radius: 18px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  animation: modal-in 0.32s var(--ease-spring, ease) both;
+}
+.gate-card { text-align: center; }
+.gate-card h2, .cookie-card h2 { margin: 0.4rem 0 0.5rem; font-size: 1.3rem; }
+.gate-card p, .cookie-card p { margin: 0.5rem 0; }
+.logo-mark.big { transform: scale(1.8); margin: 0.6rem 0 0.8rem; }
+.gate-buttons { margin: 1.2rem 0 0.6rem; }
+.gate-buttons .btn { min-width: 7rem; }
+.cookie-card { width: min(560px, 100%); }
+.cookie-cats { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.6rem; }
+.cookie-cats li {
+  display: flex; align-items: center; gap: 1rem; justify-content: space-between;
+  padding: 0.8rem 0.9rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2);
+}
+.cookie-cats li > div { display: flex; flex-direction: column; gap: 0.2rem; }
+.cookie-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-top: 1rem; }
+.cookie-buttons .btn { justify-content: center; text-align: center; }
+
+.switch { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch span {
+  width: 44px; height: 26px; border-radius: 13px; position: relative;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  transition: background-color 0.2s;
+}
+.switch span::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.2s;
+}
+.switch input:checked + span { background: var(--brand); }
+.switch input:checked + span::after { transform: translateX(18px); }
+.switch input:disabled + span { opacity: 0.6; cursor: not-allowed; }
+.switch input:focus-visible + span { outline: 3px solid var(--brand-soft); outline-offset: 2px; }
+.switch em { font-style: normal; font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
+
+.legal { max-width: 70ch; }
+.legal h2 { font-size: 1.15rem; margin-top: 1.8rem; }
+.legal ul { padding-left: 1.2rem; }
+.legal li { margin: 0.3rem 0; }
+mark.todo { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); padding: 0.05em 0.3em; border-radius: 4px; }
+
+@media (max-width: 560px) {
+  .gate-sheet { place-items: end center; padding: 0; }
+  .gate-sheet .cookie-card { border-radius: 18px 18px 0 0; max-height: 92vh; overflow-y: auto; }
+  .cookie-buttons { grid-template-columns: 1fr; }
+}
+
 /* ================================================================
    Animationen
    ================================================================ */

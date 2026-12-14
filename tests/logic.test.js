@@ -349,3 +349,28 @@ test('pickSession mit includeKnown nimmt auch gekonnte Karten, die kommen zuletz
   // Bei kleiner Runde zuerst die nicht gekonnten
   assert.deepEqual(FQ.pickSession(cards, { size: 2, includeKnown: true }).sort(), ['l1', 'n1']);
 });
+
+test('parseAge akzeptiert nur adult oder minor', () => {
+  assert.equal(FQ.parseAge('adult'), 'adult');
+  assert.equal(FQ.parseAge('minor'), 'minor');
+  assert.equal(FQ.parseAge(null), null);
+  assert.equal(FQ.parseAge('ja'), null);
+});
+
+test('makeConsent: ablehnen, akzeptieren und Auswahl', () => {
+  const now = new Date('2026-12-14T10:00:00Z');
+  assert.deepEqual(FQ.makeConsent('none', ['statistik'], now), { v: 1, at: '2026-12-14T10:00:00.000Z', statistik: false });
+  assert.deepEqual(FQ.makeConsent('all', ['statistik'], now), { v: 1, at: '2026-12-14T10:00:00.000Z', statistik: true });
+  assert.equal(FQ.makeConsent({ statistik: true }, ['statistik'], now).statistik, true);
+  assert.equal(FQ.makeConsent({ statistik: 'ja' }, ['statistik'], now).statistik, false); // nur echtes true zählt
+  assert.equal(FQ.makeConsent({}, ['statistik'], now).statistik, false);
+});
+
+test('parseConsent prüft gespeicherte Auswahl, nichts ist voreingestellt', () => {
+  const saved = JSON.stringify(FQ.makeConsent('all'));
+  assert.equal(FQ.parseConsent(saved).statistik, true);
+  assert.equal(FQ.parseConsent('{"v":1}').statistik, false);
+  assert.equal(FQ.parseConsent('kaputt'), null);
+  assert.equal(FQ.parseConsent('{"v":2,"statistik":true}'), null);
+  assert.equal(FQ.parseConsent(null), null);
+});

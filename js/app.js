@@ -8,6 +8,7 @@
  *   #/cards/ID    Karteikarten
  *   #/learn/ID    Lernmodus
  *   #/choice/ID   Multiple Choice
+ *   #/datenschutz Datenschutzerklärung
  */
 (function () {
   'use strict';
@@ -201,7 +202,9 @@
     else if (view === 'cards') renderFlashcards(set);
     else if (view === 'learn') renderLearn(set);
     else if (view === 'choice') renderChoice(set);
+    else if (view === 'datenschutz') renderPrivacy();
     else renderHome();
+    updateGate();
     window.scrollTo(0, 0);
     // Neue Seite sanft einblenden
     app.classList.remove('page-enter');
@@ -1692,6 +1695,237 @@
     startScreen();
   }
 
+  // ---------- Angaben für die Datenschutzerklärung ----------
+  // Bitte ausfüllen, bevor Free Quiz öffentlich genutzt wird. Leere Felder werden
+  // in der Datenschutzerklärung deutlich als „noch eintragen“ markiert.
+
+  const SITE = {
+    owner: '',        // verantwortliche Person, z. B. 'Vorname Nachname, Ort'
+    email: '',        // Kontakt für Datenschutzfragen
+    host: 'Netlify, Inc., San Francisco (USA)', // wo die Website liegt (bei Umzug anpassen)
+    // Statistik-Tool, z. B. { name: 'Umami', provider: '…', src: 'https://…/script.js', attrs: { 'data-website-id': '…' } }
+    // Wird nur geladen, wenn im Cookie-Banner „Statistik“ erlaubt ist.
+    analytics: null,
+    updated: 'Dezember 2026',
+  };
+
+  // ---------- Altersabfrage und Cookie-Banner ----------
+
+  const AGE_KEY = 'free-quiz:age';
+  const CONSENT_KEY = 'free-quiz:consent';
+  const CONSENT_CATEGORIES = ['statistik'];
+
+  const readStore = (key) => { try { return localStorage.getItem(key); } catch (e) { return null; } };
+  const writeStore = (key, value) => { try { localStorage.setItem(key, value); } catch (e) { /* egal */ } };
+
+  let age = FQ.parseAge(readStore(AGE_KEY));
+  let consent = FQ.parseConsent(readStore(CONSENT_KEY), CONSENT_CATEGORIES);
+  let bannerOpen = false; // auch nach der Auswahl über „Cookie-Einstellungen“ zu öffnen
+  let analyticsLoaded = false;
+
+  const gate = document.createElement('div');
+  gate.id = 'gate';
+  gate.hidden = true;
+  document.body.appendChild(gate);
+
+  // Solange die Abfrage offen ist, kommen Tasten nicht bei der Seite darunter an
+  document.addEventListener('keydown', (e) => {
+    if (!gate.hidden && !gate.contains(e.target)) e.stopPropagation();
+  }, true);
+
+  function applyConsent() {
+    if (!consent || !consent.statistik || !SITE.analytics || analyticsLoaded) return;
+    analyticsLoaded = true;
+    const el = document.createElement('script');
+    el.src = SITE.analytics.src;
+    el.defer = true;
+    Object.entries(SITE.analytics.attrs || {}).forEach(([k, v]) => el.setAttribute(k, v));
+    document.head.appendChild(el);
+  }
+
+  function saveConsent(choice) {
+    const before = consent;
+    consent = FQ.makeConsent(choice, CONSENT_CATEGORIES);
+    writeStore(CONSENT_KEY, JSON.stringify(consent));
+    bannerOpen = false;
+    // Ein schon geladenes Statistik-Skript lässt sich nur durch Neuladen entfernen
+    if (analyticsLoaded && before && before.statistik && !consent.statistik) {
+      location.reload();
+      return;
+    }
+    applyConsent();
+    updateGate();
+  }
+
+  function onPrivacyPage() {
+    return location.hash.slice(1).split('/')[1] === 'datenschutz';
+  }
+
+  function updateGate() {
+    let view = null;
+    if (age === 'minor') view = 'minor';
+    else if (!age) view = 'age';
+    else if (!consent || bannerOpen) view = 'consent';
+    // Die Datenschutzerklärung muss man immer lesen können, auch nach „Nein“
+    if (onPrivacyPage()) view = null;
+
+    document.body.classList.toggle('gate-locked', view === 'age' || view === 'minor');
+    if (!view) {
+      gate.hidden = true;
+      gate.innerHTML = '';
+      gate.dataset.view = '';
+      return;
+    }
+    if (gate.dataset.view === view && !gate.hidden) return;
+    gate.dataset.view = view;
+    gate.hidden = false;
+    gate.className = view === 'consent' ? 'gate gate-sheet' : 'gate gate-full';
+    if (view === 'age') renderAgeQuestion();
+    else if (view === 'minor') renderMinorBlock();
+    else renderBanner();
+  }
+
+  function renderAgeQuestion() {
+    gate.innerHTML = `
+      <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="ageTitle">
+        <span class="logo-mark big" aria-hidden="true"></span>
+        <h2 id="ageTitle">Bist du 18 Jahre oder älter?</h2>
+        <p class="muted">Free Quiz richtet sich an Personen ab 18 Jahren.</p>
+        <div class="row-actions center gate-buttons">
+          <button class="btn" type="button" data-age="minor">Nein</button>
+          <button class="btn" type="button" data-age="adult">Ja</button>
+        </div>
+        <p class="small"><a href="#/datenschutz">Datenschutzerklärung</a></p>
+      </div>`;
+    gate.querySelectorAll('[data-age]').forEach((b) => {
+      b.onclick = () => {
+        age = b.dataset.age;
+        writeStore(AGE_KEY, age);
+        updateGate();
+      };
+    });
+    gate.querySelector('[data-age="adult"]').focus();
+  }
+
+  function renderMinorBlock() {
+    gate.innerHTML = `
+      <div class="gate-card" role="alert">
+        <span class="logo-mark big" aria-hidden="true"></span>
+        <h2>Dieser Dienst richtet sich an Personen ab 18 Jahren.</h2>
+        <p class="muted">Du kannst Free Quiz deshalb leider nicht nutzen.</p>
+        <p class="small"><a href="#/datenschutz">Datenschutzerklärung</a></p>
+      </div>`;
+  }
+
+  function renderBanner() {
+    const stat = consent ? consent.statistik : false; // nichts voreingestellt
+    gate.innerHTML = `
+      <div class="cookie-card" role="dialog" aria-modal="true" aria-labelledby="cookieTitle">
+        <h2 id="cookieTitle">Cookies &amp; Tracking</h2>
+        <p class="muted">Wir verwenden Cookies und ähnliche Technologien für folgende Zwecke.
+          Du kannst selbst entscheiden, was du erlaubst.</p>
+        <ul class="cookie-cats">
+          <li>
+            <div><strong>Notwendig</strong>
+              <span class="muted small">Deine Lernsets, dein Fortschritt und deine Einstellungen werden in deinem Browser gespeichert,
+                ebenso deine Altersangabe und diese Auswahl. Ohne das funktioniert Free Quiz nicht.</span></div>
+            <label class="switch" title="Immer aktiv"><input type="checkbox" checked disabled><span></span><em>Immer aktiv</em></label>
+          </li>
+          <li>
+            <div><strong>Statistik</strong>
+              <span class="muted small">Anonyme Nutzungsmessung (Seitenaufrufe, Gerätetyp, ungefähre Region). Keine Profile von einzelnen Personen.
+                ${SITE.analytics ? `Tool: ${esc(SITE.analytics.name)}.` : 'Zurzeit ist noch kein Statistik-Tool aktiv.'}</span></div>
+            <label class="switch"><input type="checkbox" id="catStatistik" ${stat ? 'checked' : ''}><span></span><em class="sr-only">Statistik erlauben</em></label>
+          </li>
+        </ul>
+        <p class="small"><a href="#/datenschutz">Datenschutzerklärung</a></p>
+        <div class="cookie-buttons">
+          <button class="btn primary" type="button" data-choice="all">Alle akzeptieren</button>
+          <button class="btn" type="button" data-choice="save">Auswahl speichern</button>
+          <button class="btn primary" type="button" data-choice="none">Alle ablehnen</button>
+        </div>
+      </div>`;
+    gate.querySelectorAll('[data-choice]').forEach((b) => {
+      b.onclick = () => {
+        const c = b.dataset.choice;
+        saveConsent(c === 'save' ? { statistik: gate.querySelector('#catStatistik').checked } : c);
+      };
+    });
+    gate.querySelector('[data-choice="none"]').focus();
+  }
+
+  document.getElementById('cookieBtn').onclick = () => {
+    bannerOpen = true;
+    gate.dataset.view = '';
+    updateGate();
+  };
+
+  // ---------- Datenschutzerklärung ----------
+
+  function renderPrivacy() {
+    document.title = 'Datenschutz · Free Quiz';
+    const todo = (label) => `<mark class="todo">${label} – noch eintragen</mark>`;
+    const owner = SITE.owner ? esc(SITE.owner) : todo('Name und Ort der verantwortlichen Person');
+    const email = SITE.email ? `<a href="mailto:${esc(SITE.email)}">${esc(SITE.email)}</a>` : todo('E-Mail-Adresse');
+    const back = '<a class="back" href="#/">‹ Zurück</a>';
+    app.innerHTML = `
+      ${back}
+      <article class="legal">
+        <h1>Datenschutzerklärung</h1>
+        <p class="muted">Stand: ${esc(SITE.updated)}</p>
+
+        <h2>1. Wer ist verantwortlich?</h2>
+        <p>${owner}<br>Kontakt: ${email}</p>
+
+        <h2>2. Was Free Quiz auf deinem Gerät speichert</h2>
+        <p>Free Quiz speichert im Speicher deines Browsers (localStorage):</p>
+        <ul>
+          <li>deine Lernsets und deinen Lernfortschritt,</li>
+          <li>deine Einstellungen (Hell/Dunkel, Abfragerichtung, Anzahl Karten pro Runde),</li>
+          <li>deine Antwort auf die Altersabfrage und deine Auswahl im Cookie-Banner.</li>
+        </ul>
+        <p>Diese Daten bleiben auf deinem Gerät. Free Quiz schickt sie nicht an uns oder an andere.
+          Du kannst sie jederzeit löschen, indem du deine Sets löschst oder die Website-Daten in deinem Browser löschst.
+          Das ist technisch notwendig, damit Free Quiz funktioniert, und kann darum nicht abgewählt werden.</p>
+
+        <h2>3. Hosting</h2>
+        <p>Die Website wird bei <strong>${esc(SITE.host)}</strong> gehostet. Beim Aufrufen der Seite verarbeitet der Hoster
+          technisch notwendige Angaben wie deine IP-Adresse, Datum und Uhrzeit sowie den verwendeten Browser,
+          um die Seite auszuliefern und vor Missbrauch zu schützen (Server-Logs).
+          Wir werten diese Angaben nicht aus und verbinden sie nicht mit anderen Daten.</p>
+
+        <h2>4. PDF-Import</h2>
+        <p>Wenn du ein PDF importierst, lädt Free Quiz den PDF-Leser <em>PDF.js</em> über das Content-Delivery-Netzwerk
+          <strong>jsDelivr</strong>. Dabei erhält jsDelivr technisch deine IP-Adresse. Das PDF selbst wird nur auf deinem Gerät
+          gelesen und nicht hochgeladen.</p>
+
+        <h2>5. Sets teilen</h2>
+        <p>Mit „Teilen“ erstellt Free Quiz eine Datei mit Begriffen und Definitionen, ohne deinen Fortschritt.
+          Wohin du sie schickst (z. B. per Messenger oder E-Mail), entscheidest du; Free Quiz selbst sendet nichts.</p>
+
+        <h2>6. Cookies, Statistik und Tracking</h2>
+        <p>Beim ersten Besuch fragt Free Quiz im Cookie-Banner nach deiner Auswahl. Nicht notwendige Kategorien sind
+          nicht vorausgewählt, und Weiterklicken gilt nicht als Zustimmung.</p>
+        <ul>
+          <li><strong>Notwendig:</strong> siehe Abschnitt 2, immer aktiv.</li>
+          <li><strong>Statistik:</strong> ${SITE.analytics
+            ? `anonyme Nutzungsmessung mit ${esc(SITE.analytics.name)}${SITE.analytics.provider ? ` (${esc(SITE.analytics.provider)})` : ''}, nur wenn du sie erlaubst.`
+            : 'Zurzeit setzt Free Quiz kein Statistik-Tool ein. Falls sich das ändert, wird es hier genannt und nur mit deiner Erlaubnis geladen.'}</li>
+        </ul>
+        <p>Free Quiz verwendet kein Marketing-Tracking, keine Werbung, kein Session-Replay und gibt keine Daten an Werbenetzwerke weiter.
+          Deine Auswahl kannst du jederzeit unten über <strong>„Cookie-Einstellungen“</strong> ändern.</p>
+
+        <h2>7. Altersgrenze</h2>
+        <p>Free Quiz richtet sich an Personen ab 18 Jahren. Beim ersten Besuch fragen wir danach; die Angabe wird nur
+          in deinem Browser gespeichert und nicht überprüft.</p>
+
+        <h2>8. Deine Rechte</h2>
+        <p>Nach dem Schweizer Datenschutzgesetz (DSG) kannst du Auskunft über deine Daten verlangen und ihre Berichtigung
+          oder Löschung fordern. Melde dich dafür unter ${email}. Du kannst dich auch beim Eidgenössischen Datenschutz- und
+          Öffentlichkeitsbeauftragten (EDÖB) beschweren.</p>
+      </article>`;
+  }
+
   // ---------- Hell / Dunkel ----------
 
   const themeBtn = document.getElementById('themeBtn');
@@ -1713,5 +1947,6 @@
   // ---------- Start ----------
 
   window.addEventListener('hashchange', route);
+  applyConsent();
   route();
 })();

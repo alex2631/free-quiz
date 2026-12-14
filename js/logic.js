@@ -423,6 +423,35 @@
     return { columns: false, lines: rows.map((r) => rowText(r.words)).filter(Boolean) };
   }
 
+  // ---------- Altersabfrage und Cookie-Einstellungen ----------
+
+  // Gespeicherte Antwort auf «Bist du 18 Jahre oder älter?»: 'adult' | 'minor' | null
+  function parseAge(raw) {
+    return raw === 'adult' || raw === 'minor' ? raw : null;
+  }
+
+  // Gespeicherte Cookie-Auswahl prüfen. Notwendiges ist immer an; optionale
+  // Kategorien sind nur an, wenn sie ausdrücklich gewählt wurden.
+  function parseConsent(raw, categories = ['statistik']) {
+    let obj = raw;
+    if (typeof raw === 'string') {
+      try { obj = JSON.parse(raw); } catch (e) { return null; }
+    }
+    if (!obj || typeof obj !== 'object' || obj.v !== 1) return null;
+    const consent = { v: 1, at: typeof obj.at === 'string' ? obj.at : '' };
+    for (const key of categories) consent[key] = obj[key] === true;
+    return consent;
+  }
+
+  // choice: 'none' (alle ablehnen) | 'all' (alle akzeptieren) | { statistik: true, … } (Auswahl)
+  function makeConsent(choice, categories = ['statistik'], now = new Date()) {
+    const consent = { v: 1, at: now.toISOString() };
+    for (const key of categories) {
+      consent[key] = choice === 'all' ? true : choice === 'none' ? false : !!(choice && choice[key] === true);
+    }
+    return consent;
+  }
+
   // ---------- Set teilen ----------
 
   // Nur Titel, Begriffe und Definitionen: kein Fortschritt, keine IDs
@@ -480,7 +509,7 @@
   const api = {
     uid, shuffle, parseImport, normalize, levenshtein, checkAnswer,
     isKnown, applyResult, pickSession, setStats, validProgress, sanitizeImport,
-    mergeFlash, markCard, cardState,
+    mergeFlash, markCard, cardState, parseAge, parseConsent, makeConsent,
     cleanLines, looksLikeBlocks, splitBlocks, columnPairs, mergeLine, removeLine,
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,

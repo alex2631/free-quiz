@@ -46,6 +46,14 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
   - die andere Person lädt die Datei auf der Startseite mit „Datei laden“
 - **Beispiel-Set** mit 30 Englisch-Vokabeln zum Ausprobieren
 
+- **Altersabfrage, Cookie-Banner, Datenschutz**
+  - beim ersten Besuch: „Bist du 18 Jahre oder älter?“; bei „Nein“ wird der Zugang gesperrt
+  - danach Cookie-Banner mit „Notwendig“ (immer aktiv) und „Statistik“ (nicht vorausgewählt),
+    Knöpfe „Alle akzeptieren“ und „Alle ablehnen“ gleich farbig, dazwischen „Auswahl speichern“
+  - im Footer: „Datenschutz“ (Seite `#/datenschutz`) und „Cookie-Einstellungen“ zum Ändern der Auswahl
+  - Angaben für die Datenschutzerklärung (verantwortliche Person, E-Mail, Hoster, Statistik-Tool)
+    stehen oben im Abschnitt `SITE` in `js/app.js`; ein Statistik-Skript wird nur mit Erlaubnis geladen
+
 - **Animationen**: Seiten und Kacheln gleiten rein, Buttons reagieren auf Maus und Klick, Karten ploppen rein,
   falsche Antworten wackeln, Konfetti wenn alles sitzt (aus, wenn im System „Bewegung reduzieren“ eingestellt ist)
 
