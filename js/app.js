@@ -1710,8 +1710,8 @@
   // in der Datenschutzerklärung deutlich als „noch eintragen“ markiert.
 
   const SITE = {
-    owner: '',        // verantwortliche Person, z. B. 'Vorname Nachname, Ort'
-    email: '',        // Kontakt für Datenschutzfragen
+    owner: 'Sebastian, 4056 Basel',        // verantwortliche Person, z. B. 'Vorname Nachname, Ort'
+    email: 'saffr0nko4la@outlook.de',        // Kontakt für Datenschutzfragen
     host: 'Netlify, Inc., San Francisco (USA)', // wo die Website liegt (bei Umzug anpassen)
     // Statistik-Tool, z. B. { name: 'Umami', provider: '…', src: 'https://…/script.js', attrs: { 'data-website-id': '…' } }
     // Wird nur geladen, wenn im Cookie-Banner „Statistik“ erlaubt ist.
@@ -1833,7 +1833,10 @@
   }
 
   function renderBanner() {
-    const stat = consent ? consent.statistik : false; // nichts voreingestellt
+    // Gespeicherte Wahl gilt; beim ersten Mal ist Statistik nur in der Schweiz vorausgewählt (Opt-out)
+    let zone = '';
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { /* egal */ }
+    const stat = consent ? consent.statistik : FQ.statsPreselected(zone);
     gate.innerHTML = `
       <div class="cookie-card" role="dialog" aria-modal="true" aria-labelledby="cookieTitle">
         <h2 id="cookieTitle">Cookies &amp; Tracking</h2>
@@ -1919,8 +1922,10 @@
           Wohin du sie schickst (z. B. per Messenger oder E-Mail), entscheidest du; Free Quiz selbst sendet nichts.</p>
 
         <h2>6. Cookies, Statistik und Tracking</h2>
-        <p>Beim ersten Besuch fragt Free Quiz im Cookie-Banner nach deiner Auswahl. Nicht notwendige Kategorien sind
-          nicht vorausgewählt, und Weiterklicken gilt nicht als Zustimmung.</p>
+        <p>Beim ersten Besuch fragt Free Quiz im Cookie-Banner nach deiner Auswahl. Weiterklicken gilt nicht als Zustimmung.
+          Ist dein Gerät auf die Schweizer Zeitzone eingestellt, ist „Statistik“ vorausgewählt: Für anonyme Statistik
+          reicht in der Schweiz, dass du sie ablehnen kannst. Überall sonst, auch in der EU, ist sie nicht vorausgewählt.
+          Mit „Alle ablehnen“ oder dem Schalter kannst du sie jederzeit abwählen.</p>
         <ul>
           <li><strong>Notwendig:</strong> siehe Abschnitt 2, immer aktiv.</li>
           <li><strong>Statistik:</strong> ${SITE.analytics

@@ -443,6 +443,13 @@
     return consent;
   }
 
+  // Statistik im Banner vorauswählen? In der Schweiz reicht für anonyme Statistik
+  // ein Opt-out (Art. 45c FMG). In der EU/im EWR (DSGVO, auch Liechtenstein) und
+  // überall sonst bleibt sie aus (Opt-in). Erkannt wird das an der Zeitzone des Geräts.
+  function statsPreselected(timeZone) {
+    return timeZone === 'Europe/Zurich';
+  }
+
   // choice: 'none' (alle ablehnen) | 'all' (alle akzeptieren) | { statistik: true, … } (Auswahl)
   function makeConsent(choice, categories = ['statistik'], now = new Date()) {
     const consent = { v: 1, at: now.toISOString() };
@@ -509,7 +516,7 @@
   const api = {
     uid, shuffle, parseImport, normalize, levenshtein, checkAnswer,
     isKnown, applyResult, pickSession, setStats, validProgress, sanitizeImport,
-    mergeFlash, markCard, cardState, parseAge, parseConsent, makeConsent,
+    mergeFlash, markCard, cardState, parseAge, parseConsent, makeConsent, statsPreselected,
     cleanLines, looksLikeBlocks, splitBlocks, columnPairs, mergeLine, removeLine,
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,

@@ -374,3 +374,10 @@ test('parseConsent prüft gespeicherte Auswahl, nichts ist voreingestellt', () =
   assert.equal(FQ.parseConsent('{"v":2,"statistik":true}'), null);
   assert.equal(FQ.parseConsent(null), null);
 });
+
+test('statsPreselected nur mit Schweizer Zeitzone', () => {
+  assert.equal(FQ.statsPreselected('Europe/Zurich'), true);
+  assert.equal(FQ.statsPreselected('Europe/Berlin'), false);
+  assert.equal(FQ.statsPreselected('Europe/Vaduz'), false); // Liechtenstein: EWR, DSGVO
+  assert.equal(FQ.statsPreselected(''), false);
+});
