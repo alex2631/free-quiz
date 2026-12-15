@@ -446,32 +446,42 @@
     const fc = FQ.flashCounts(set.cards);
     const hasCards = set.cards.length > 0;
     document.title = `${set.title} · Free Quiz`;
+    const ico = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+    const todo = st.total - st.known;
     app.innerHTML = `
-      <a class="back" href="#/">‹ Alle Sets</a>
-      <div class="page-head">
-        <h1>${esc(set.title)}</h1>
-        <div class="row-actions head-actions">
-          <a class="btn" href="#/edit/${set.id}">Bearbeiten</a>
-          ${hasCards ? '<button class="btn" id="shareBtn" type="button">Teilen</button>' : ''}
-          <button class="btn danger" id="deleteSetBtn" type="button">Löschen</button>
+      <section class="set-hero">
+        <a class="back" href="#/">‹ Alle Sets</a>
+        <p class="set-meta">${plural(set.cards.length, 'Begriff', 'Begriffe')}</p>
+        <h1 class="set-title">${esc(set.title)}</h1>
+        <div class="round-actions">
+          <a class="round-btn" href="#/edit/${set.id}" title="Bearbeiten" aria-label="Bearbeiten">${ico('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>')}</a>
+          ${hasCards ? `<button class="round-btn" id="shareBtn" type="button" title="Teilen" aria-label="Teilen">${ico('<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.9l7.6-3.8M8.2 13.1l7.6 3.8"/>')}</button>` : ''}
+          <a class="round-btn" href="#/edit/${set.id}" title="Karten hinzufügen" aria-label="Karten hinzufügen">${ico('<path d="M12 5v14M5 12h14"/>')}</a>
+          ${hasCards ? `<button class="round-btn" id="resetBtn" type="button" title="Lernfortschritt zurücksetzen" aria-label="Lernfortschritt zurücksetzen">${ico('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/>')}</button>` : ''}
+          <button class="round-btn danger" id="deleteSetBtn" type="button" title="Set löschen" aria-label="Set löschen">${ico('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>')}</button>
         </div>
-      </div>
+        ${hasCards ? `
+        <p class="section-label">Üben</p>
+        <div class="modes">
+          <a class="mode" href="#/cards/${set.id}">
+            <svg class="mode-art" viewBox="0 0 64 48" aria-hidden="true"><rect x="10" y="6" width="38" height="26" rx="5" class="a2"/><rect x="16" y="14" width="38" height="26" rx="5" class="a1"/><path d="M23 24h18M23 31h11" class="ln"/></svg>
+            <strong>Karteikarten</strong>
+            <span class="mode-sub">${fc.known ? `${fc.known}/${st.total} gekonnt` : 'Umdrehen'}</span>
+          </a>
+          <a class="mode" href="#/learn/${set.id}">
+            <svg class="mode-art" viewBox="0 0 64 48" aria-hidden="true"><path d="M10 40h44" class="ln2"/><path d="M18 34l4-10 20-20 6 6-20 20z" class="a1"/><path d="M38 8l6 6" class="ln"/><circle cx="14" cy="40" r="3" class="a2"/></svg>
+            <strong>Lernen</strong>
+            <span class="mode-sub">${todo ? `${todo} zu lernen` : 'Alles gelernt ✓'}</span>
+          </a>
+          ${set.cards.length >= 2 ? `
+          <a class="mode" href="#/choice/${set.id}">
+            <svg class="mode-art" viewBox="0 0 64 48" aria-hidden="true"><rect x="8" y="5" width="48" height="10" rx="5" class="a2"/><rect x="8" y="19" width="48" height="10" rx="5" class="a1"/><rect x="8" y="33" width="48" height="10" rx="5" class="a2"/><path d="M14 24l3 3 5-6" class="ck"/></svg>
+            <strong>Multiple Choice</strong>
+            <span class="mode-sub">Auswählen</span>
+          </a>` : ''}
+        </div>` : ''}
+      </section>
       ${hasCards ? `
-      <div class="modes">
-        <a class="mode" href="#/cards/${set.id}">
-          <span class="mode-icon cards" aria-hidden="true"></span>
-          <strong>Karteikarten</strong><span class="muted">Umdrehen und einordnen${fc.known ? ` · ${fc.known} von ${st.total} kann ich` : ''}</span>
-        </a>
-        <a class="mode" href="#/learn/${set.id}">
-          <span class="mode-icon learn" aria-hidden="true"></span>
-          <strong>Lernen</strong><span class="muted">Antworten eintippen · ${st.total - st.known ? `${st.total - st.known} zu lernen` : 'alles gelernt ✓'}</span>
-        </a>
-        ${set.cards.length >= 2 ? `
-        <a class="mode" href="#/choice/${set.id}">
-          <span class="mode-icon choice" aria-hidden="true"></span>
-          <strong>Multiple Choice</strong><span class="muted">Richtige Antwort auswählen</span>
-        </a>` : ''}
-      </div>
       <div class="stats">
         <div><span class="num">${st.new}</span>Neu</div>
         <div><span class="num learning">${st.learning}</span>Am Lernen</div>
@@ -479,7 +489,7 @@
       </div>
       ${progressBar(st, 'large')}` : '<p class="empty">Dieses Set hat noch keine Karten. <a href="#/edit/' + set.id + '">Jetzt Karten hinzufügen</a></p>'}
       ${cardGroups(set.cards, fc)}
-      ${hasCards ? '<button class="btn subtle" id="resetBtn" type="button">Lernfortschritt zurücksetzen</button>' : ''}`;
+      ${hasCards ? `<div class="center list-foot"><a class="btn primary wide" href="#/edit/${set.id}">Karten hinzufügen oder entfernen</a></div>` : ''}`;
 
     $('#deleteSetBtn').onclick = async () => {
       if (await deleteSet(set)) location.hash = '#/';
@@ -505,7 +515,7 @@
 
   // Kartenliste, aufgeteilt nach Fortschritt (Am Lernen / Gekonnt / Neu)
   function cardGroups(cards, fc) {
-    const list = (items) => `<ul class="card-list">
+    const list = (items) => `<ul class="card-list set-cards">
       ${items.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span>${learnState(c)}</li>`).join('')}
     </ul>`;
     if (!fc.known && !fc.learning) {
