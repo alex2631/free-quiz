@@ -76,26 +76,22 @@ npm test
 
 Braucht nur Node.js, keine weiteren Pakete.
 
-## Konto (Test-Backend)
+## Konto (Supabase)
 
-Zum Ausprobieren von Anmeldung und Synchronisieren gibt es einen kleinen Server ohne zusätzliche Pakete:
+Anmeldung und Speichern im Konto laufen über **Supabase** (Projekt `free-quiz`, Region Zürich `eu-central-2`).
+Verbindungsdaten stehen oben im Abschnitt `BACKEND` in `js/app.js` (der *publishable key* darf öffentlich sein).
+Die Bibliothek `@supabase/supabase-js` wird beim Start von jsDelivr geladen.
 
-```
-npm run server
-```
-
-Dann <http://localhost:5180> öffnen. Oben erscheint „Anmelden“ (nur wenn ein Backend unter `/api` antwortet;
-auf Netlify bleibt alles wie bisher nur im Browser).
-
-- Registrieren / Anmelden im Anmelde-Fenster, Konto-Menü mit Abmelden und Konto löschen
+- Registrieren mit E-Mail-Bestätigung, Anmelden, „Passwort vergessen“, Abmelden, Konto löschen
 - Sets, Fortschritt und Einstellungen werden nach jeder Änderung automatisch ins Konto gespeichert;
   beim Anmelden werden die Sets vom Gerät mit denen im Konto zusammengeführt (neuere Fassung gewinnt)
 - Konflikte zwischen zwei Geräten werden zusammengeführt; ohne Verbindung wird später nachgeholt
-- Gespeichert wird in `server/data/` (nicht im Git): `users.json` (Passwörter nur als scrypt-Hash),
-  `sessions.json` (nur Hashes der Anmelde-Schlüssel), `sets/<konto-id>.json`
-- Schutz: Rate-Limit bei Anmelden/Registrieren, jedes Konto sieht nur seine Daten,
-  der Ordner `server/` wird nie ausgeliefert, Server nur auf `127.0.0.1` erreichbar
-- Tests: `tests/server.test.js`
 
-Später wird das durch ein richtiges Backend auf dem eigenen Server ersetzt (z. B. PocketBase);
-die App spricht nur mit `/api`.
+Datenbank (Tabelle `public.user_data`, eine Zeile pro Konto):
+
+- Row Level Security: lesen nur die eigene Zeile, direktes Schreiben ist verboten
+- `save_user_data(base_rev, new_sets, new_settings)` speichert nur, wenn die Version passt (sonst `conflict`), max. 5 MB
+- `delete_my_account()` löscht das eigene Konto samt Daten
+
+Einstellungen im Supabase-Dashboard (Authentication → URL Configuration):
+*Site URL* = Adresse der App, *Redirect URLs* = alle Adressen, unter denen die App läuft (auch `http://localhost:5173/**` zum Testen).

@@ -2,3 +2,10 @@
 [build]
   publish = "."
   command = ""
+
+# Alte Netlify-Adresse dauerhaft auf die eigene Domain umleiten
+[[redirects]]
+  from = "https://free-quiz-j3xi.netlify.app/*"
+  to = "https://nostec.site/:splat"
+  status = 301
+  force = true

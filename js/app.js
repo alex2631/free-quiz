@@ -1850,7 +1850,7 @@
           <li>
             <div><strong>Notwendig</strong>
               <span class="muted small">Deine Lernsets, dein Fortschritt und deine Einstellungen werden in deinem Browser gespeichert,
-                ebenso deine Altersangabe und diese Auswahl. Ohne das funktioniert Free Quiz nicht.</span></div>
+                ebenso deine Altersangabe, diese Auswahl und, wenn du angemeldet bist, deine Anmeldung. Ohne das funktioniert Free Quiz nicht.</span></div>
             <label class="switch" title="Immer aktiv"><input type="checkbox" checked disabled><span></span><em>Immer aktiv</em></label>
           </li>
           <li>
@@ -1944,10 +1944,15 @@
           in deinem Browser gespeichert und nicht überprüft; ein „Nein“ wird nicht gespeichert.</p>
 
         ${apiAvailable ? `<h2>8. Konto</h2>
-        <p>Wenn du ein Konto erstellst, speichert Free Quiz deine E-Mail-Adresse, deinen Namen, dein Passwort
-          (nur als verschlüsselter Hash, nie im Klartext) sowie deine Sets, deinen Fortschritt und deine Einstellungen,
-          damit du sie auf allen Geräten hast. Nach dem Anmelden liegt ein Anmelde-Schlüssel in deinem Browser
-          (30 Tage gültig). Du kannst dein Konto jederzeit im Konto-Menü löschen; dabei werden alle Daten im Konto entfernt.</p>` : ''}
+        <p>Ein Konto ist freiwillig. Ohne Konto bleiben deine Sets nur in deinem Browser.
+          Wenn du ein Konto erstellst, speichern wir deine E-Mail-Adresse, deinen Namen, dein Passwort
+          (nur verschlüsselt als Hash, nie im Klartext) sowie deine Sets, deinen Fortschritt und deine Einstellungen,
+          damit du sie auf allen Geräten hast. Dafür nutzen wir <strong>Supabase</strong> (Supabase, Inc., USA);
+          die Daten liegen in einem Rechenzentrum in <strong>Zürich (Schweiz)</strong>. Für die Bestätigung deiner
+          E-Mail-Adresse und für „Passwort vergessen“ verschickt Supabase E-Mails an dich.
+          Nach dem Anmelden liegt ein Anmelde-Schlüssel in deinem Browser. Beim Laden der Anmeldung wird die Programmbibliothek
+          von Supabase über jsDelivr geladen (siehe Abschnitt 4). Du kannst dein Konto jederzeit im Konto-Menü löschen;
+          dabei werden alle Daten im Konto endgültig entfernt.</p>` : ''}
 
         <h2>${apiAvailable ? 9 : 8}. Deine Rechte</h2>
         <p>Nach dem Schweizer Datenschutzgesetz (DSG) kannst du Auskunft über deine Daten verlangen und ihre Berichtigung
@@ -1956,12 +1961,20 @@
       </article>`;
   }
 
-  // ---------- Konto: Anmelden, Registrieren, Synchronisieren ----------
-  // Nur sichtbar, wenn unter /api ein Backend antwortet (zum Testen: npm run server).
-  // Auf Netlify gibt es keins, dort bleibt alles wie bisher nur im Browser.
+  // ---------- Konto: Anmelden, Registrieren, Synchronisieren (Supabase) ----------
+  // Anmeldung und Datenbank laufen bei Supabase (Projekt „free-quiz“, Region Zürich).
+  // Der „publishable key“ ist dafür gemacht, öffentlich in der App zu stehen;
+  // was jemand lesen und schreiben darf, regeln die Zugriffsregeln in der Datenbank.
+
+  const BACKEND = {
+    url: 'https://tffskrgrfpaukykjwmfh.supabase.co',
+    key: 'sb_publishable_jvTN-d2eg53kRwmiJLqfGA_YYNoF0ka',
+    lib: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm',
+  };
 
   const ACCOUNT_KEY = 'free-quiz:account';
   const accountBtn = document.getElementById('accountBtn');
+  let sb = null; // Supabase-Client, wird beim Start geladen
   let syncTimer = null;
   let syncing = false;
   let syncAgain = false;
@@ -1975,19 +1988,24 @@
     else { try { localStorage.removeItem(ACCOUNT_KEY); } catch (e) { /* egal */ } }
   }
 
-  async function apiCall(method, route, body) {
-    const headers = { 'Content-Type': 'application/json' };
-    if (account && account.token) headers.Authorization = `Bearer ${account.token}`;
-    let res;
-    try {
-      res = await fetch(`/api/${route}`, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
-    } catch (e) {
-      throw Object.assign(new Error('Keine Verbindung zum Server.'), { status: 0 });
-    }
-    let json = {};
-    try { json = await res.json(); } catch (e) { /* keine JSON-Antwort */ }
-    if (!res.ok) throw Object.assign(new Error(json.error || 'Etwas hat nicht geklappt.'), { status: res.status, body: json });
-    return json;
+  // Fehlermeldungen von Supabase auf Deutsch
+  function authMessage(err) {
+    const m = String((err && (err.code || err.message)) || '').toLowerCase();
+    if (m.includes('invalid_credentials') || m.includes('invalid login')) return 'E-Mail oder Passwort stimmt nicht.';
+    if (m.includes('email_not_confirmed') || m.includes('not confirmed')) return 'Bitte bestätige zuerst deine E-Mail-Adresse. Schau in dein Postfach (auch im Spam).';
+    if (m.includes('user_already_exists') || m.includes('already registered')) return 'Mit dieser E-Mail gibt es schon ein Konto. Melde dich an.';
+    if (m.includes('weak_password') || m.includes('password should')) return 'Dieses Passwort ist zu schwach. Nimm mindestens 8 Zeichen, gemischt aus Buchstaben und Zahlen.';
+    if (m.includes('rate') || m.includes('too many') || m.includes('over_email_send_rate_limit')) return 'Zu viele Versuche. Bitte warte ein paar Minuten.';
+    if (m.includes('same_password')) return 'Das neue Passwort muss sich vom alten unterscheiden.';
+    if (m.includes('email_address_invalid') || m.includes('invalid email')) return 'Bitte eine gültige E-Mail-Adresse eingeben.';
+    if (m.includes('fetch') || m.includes('network')) return 'Keine Verbindung zum Server.';
+    return (err && err.message) || 'Etwas hat nicht geklappt.';
+  }
+
+  async function loadRemote() {
+    const { data: row, error } = await sb.from('user_data').select('rev, sets, settings').maybeSingle();
+    if (error) throw error;
+    return row || { rev: 0, sets: [], settings: {} };
   }
 
   // Daten aus dem Konto übernehmen: zusammenführen (merge) oder das Konto gilt
@@ -2036,29 +2054,33 @@
   }
 
   async function pushNow() {
-    if (!account || !apiAvailable) return;
+    if (!account || !sb) return;
     if (syncing) { syncAgain = true; return; }
     syncing = true;
     setSyncState('saving');
     try {
       for (let tries = 0; ; tries++) {
-        try {
-          const r = await apiCall('PUT', 'data', { rev: account.rev, sets: data.sets, settings: data.settings });
-          account.rev = r.rev;
-          account.dirty = false;
-          account.syncedIds = data.sets.map((s) => s.id);
-          writeAccount();
-          setSyncState('ok');
-          break;
-        } catch (e) {
+        const { data: r, error } = await sb.rpc('save_user_data', {
+          base_rev: account.rev, new_sets: data.sets, new_settings: data.settings || {},
+        });
+        if (error) throw error;
+        if (r.conflict && tries === 0) {
           // Ein anderes Gerät hat inzwischen gespeichert: zusammenführen und nochmal
-          if (e.status === 409 && tries === 0) { adopt(e.body, true); rerenderIfSafe(); continue; }
-          throw e;
+          adopt(await loadRemote(), true);
+          rerenderIfSafe();
+          continue;
         }
+        if (r.conflict) throw new Error('Konflikt');
+        account.rev = r.rev;
+        account.dirty = false;
+        account.syncedIds = data.sets.map((s) => s.id);
+        writeAccount();
+        setSyncState('ok');
+        break;
       }
     } catch (e) {
-      if (e.status === 401) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
-      else { if (account) { account.dirty = true; writeAccount(); } setSyncState('offline'); }
+      if (account) { account.dirty = true; writeAccount(); }
+      setSyncState('offline');
     } finally {
       syncing = false;
       if (syncAgain && account) { syncAgain = false; syncSoon(); }
@@ -2075,6 +2097,7 @@
     if (message) toast(message);
   }
 
+  const userName = (u) => (u.user_metadata && u.user_metadata.name) || (u.email || '').split('@')[0];
   const initial = (u) => esc(((u && (u.name || u.email)) || '?').trim().charAt(0).toUpperCase());
 
   function updateAccountBtn() {
@@ -2092,7 +2115,24 @@
     }
   }
 
-  // Kleines Fenster mit Formular (Anmelden, Konto löschen)
+  // Nach erfolgreichem Anmelden: Sets von diesem Gerät mit denen im Konto zusammenführen
+  async function finishLogin(user, how) {
+    account = { user: { id: user.id, email: user.email, name: userName(user) }, rev: 0, dirty: false };
+    try {
+      adopt(await loadRemote(), true);
+    } catch (e) {
+      account = null;
+      throw e;
+    }
+    await pushNow();
+    updateAccountBtn();
+    setSyncState(syncState);
+    rerenderIfSafe();
+    const what = { register: 'Konto erstellt', confirmed: 'E-Mail bestätigt, du bist angemeldet', login: 'Angemeldet' }[how];
+    toast(`${what}: ${account.user.name}. ${plural(data.sets.length, 'Set', 'Sets')} im Konto.`);
+  }
+
+  // Kleines Fenster mit Formular (Anmelden, neues Passwort, Konto löschen)
   function formModal(html, onSubmit) {
     const back = document.createElement('div');
     back.className = 'modal-backdrop';
@@ -2126,75 +2166,133 @@
       showError('');
       btn.disabled = true;
       try {
-        await onSubmit(form, close);
+        await onSubmit(form, close, showError);
       } catch (err) {
-        showError(err.message);
+        showError(authMessage(err));
       } finally {
         btn.disabled = false;
       }
     });
     document.body.appendChild(back);
-    return { back, form };
+    return { back, form, close };
   }
 
   function openAuthDialog(mode = 'login') {
-    const { form } = formModal(`
+    const { form, close } = formModal(`
       <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="authTitle" novalidate>
         <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
         <span class="logo-mark" aria-hidden="true"></span>
         <h2 id="authTitle"></h2>
-        <div class="tabs auth-tabs" role="tablist">
-          <button class="tab" type="button" role="tab" data-mode="login">Anmelden</button>
-          <button class="tab" type="button" role="tab" data-mode="register">Registrieren</button>
+        <div class="auth-body">
+          <div class="tabs auth-tabs" role="tablist" data-hide="reset">
+            <button class="tab" type="button" role="tab" data-mode="login">Anmelden</button>
+            <button class="tab" type="button" role="tab" data-mode="register">Registrieren</button>
+          </div>
+          <p class="muted small" data-only="reset">Gib deine E-Mail-Adresse ein. Du bekommst einen Link, mit dem du ein neues Passwort setzen kannst.</p>
+          <label class="field" data-only="register"><span>Name</span>
+            <input name="name" autocomplete="nickname" maxlength="40" placeholder="Wie sollen wir dich nennen?"></label>
+          <label class="field"><span>E-Mail</span>
+            <input name="email" type="email" autocomplete="email" required placeholder="name@beispiel.ch"></label>
+          <label class="field" data-hide="reset"><span>Passwort</span>
+            <span class="pw-wrap"><input name="password" type="password" minlength="8"><button class="pw-toggle" type="button">Zeigen</button></span>
+            <small class="muted" data-only="register">Mindestens 8 Zeichen.</small></label>
+          <p class="form-error" role="alert" hidden></p>
+          <button class="btn primary wide" type="submit"></button>
+          <p class="center auth-links">
+            <button class="link-btn" type="button" data-go="reset" data-only="login">Passwort vergessen?</button>
+            <button class="link-btn" type="button" data-go="login" data-only="reset">Zurück zum Anmelden</button>
+          </p>
         </div>
-        <label class="field" data-only="register"><span>Name</span>
-          <input name="name" autocomplete="nickname" maxlength="40" placeholder="Wie sollen wir dich nennen?"></label>
-        <label class="field"><span>E-Mail</span>
-          <input name="email" type="email" autocomplete="email" required placeholder="name@beispiel.ch"></label>
-        <label class="field"><span>Passwort</span>
-          <span class="pw-wrap"><input name="password" type="password" required minlength="8"><button class="pw-toggle" type="button">Zeigen</button></span>
-          <small class="muted" data-only="register">Mindestens 8 Zeichen.</small></label>
-        <p class="form-error" role="alert" hidden></p>
-        <button class="btn primary wide" type="submit"></button>
-        <p class="muted small test-note">Testversion: Konten und Sets werden nur auf diesem Computer
-          im Ordner <code>server/data</code> gespeichert.</p>
-      </form>`, async (f, close) => {
+        <div class="auth-done" hidden>
+          <div class="done-icon" aria-hidden="true">✉</div>
+          <p class="auth-done-text"></p>
+          <button class="btn wide" type="button" data-close>Schliessen</button>
+        </div>
+      </form>`, async (f) => {
       const email = f.email.value.trim();
       const password = f.password.value;
       if (!email || !f.email.checkValidity()) throw new Error('Bitte eine gültige E-Mail-Adresse eingeben.');
+
+      if (mode === 'reset') {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
+        if (error) throw error;
+        return done(`Falls es ein Konto mit ${email} gibt, haben wir dir einen Link geschickt. Öffne ihn auf diesem Gerät, um ein neues Passwort zu setzen.`);
+      }
+
       if (password.length < 8) throw new Error(mode === 'register' ? 'Das Passwort muss mindestens 8 Zeichen lang sein.' : 'Bitte dein Passwort eingeben.');
-      const res = await apiCall('POST', mode, { email, password, name: f.name.value.trim() });
-      account = { token: res.token, user: res.user, rev: 0, dirty: false };
-      // Sets von diesem Gerät mit denen im Konto zusammenführen und hochladen
-      let remote;
-      try { remote = await apiCall('GET', 'data'); } catch (err) { account = null; throw err; }
-      writeAccount();
-      adopt(remote, true);
-      await pushNow();
+
+      if (mode === 'register') {
+        const { data: res, error } = await sb.auth.signUp({
+          email, password,
+          options: { data: { name: f.name.value.trim().slice(0, 40) || email.split('@')[0] }, emailRedirectTo: appUrl() },
+        });
+        if (error) throw error;
+        // Gibt es die E-Mail schon, meldet Supabase aus Sicherheitsgründen keinen Fehler,
+        // sondern einen Benutzer ohne Identitäten.
+        if (res.user && Array.isArray(res.user.identities) && res.user.identities.length === 0) {
+          throw new Error('Mit dieser E-Mail gibt es schon ein Konto. Melde dich an.');
+        }
+        if (!res.session) {
+          return done(`Fast geschafft! Wir haben dir eine E-Mail an ${email} geschickt. Klicke auf den Link darin, um dein Konto zu bestätigen. Danach bist du automatisch angemeldet.`);
+        }
+        await finishLogin(res.user, 'register');
+        return close();
+      }
+
+      const { data: res, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      await finishLogin(res.user, 'login');
       close();
-      updateAccountBtn();
-      setSyncState(syncState);
-      rerenderIfSafe();
-      toast(`${mode === 'register' ? 'Konto erstellt' : 'Angemeldet'}: ${account.user.name}. ${plural(data.sets.length, 'Set', 'Sets')} im Konto.`);
     });
+
+    const done = (text) => {
+      form.querySelector('.auth-body').hidden = true;
+      form.querySelector('.auth-done').hidden = false;
+      form.querySelector('.auth-done-text').textContent = text;
+      form.querySelector('#authTitle').textContent = 'E-Mail unterwegs';
+      form.querySelector('.auth-tabs').hidden = true;
+    };
 
     const setMode = (m) => {
       mode = m;
-      form.querySelector('#authTitle').textContent = m === 'login' ? 'Willkommen zurück' : 'Konto erstellen';
-      form.querySelector('[type="submit"]').textContent = m === 'login' ? 'Anmelden' : 'Konto erstellen';
+      form.querySelector('#authTitle').textContent = { login: 'Willkommen zurück', register: 'Konto erstellen', reset: 'Passwort vergessen' }[m];
+      form.querySelector('[type="submit"]').textContent = { login: 'Anmelden', register: 'Konto erstellen', reset: 'Link schicken' }[m];
       form.password.autocomplete = m === 'login' ? 'current-password' : 'new-password';
-      form.querySelectorAll('[data-only="register"]').forEach((el) => { el.hidden = m !== 'register'; });
+      form.querySelectorAll('[data-only]').forEach((el) => { el.hidden = el.dataset.only !== m; });
+      form.querySelectorAll('[data-hide]').forEach((el) => { el.hidden = el.dataset.hide === m; });
       form.querySelectorAll('.auth-tabs .tab').forEach((t) => {
         const on = t.dataset.mode === m;
         t.classList.toggle('active', on);
         t.setAttribute('aria-selected', on);
       });
-      const err = form.querySelector('.form-error');
-      err.hidden = true;
+      form.querySelector('.form-error').hidden = true;
     };
     form.querySelectorAll('.auth-tabs .tab').forEach((t) => { t.onclick = () => setMode(t.dataset.mode); });
+    form.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { setMode(b.dataset.go); form.email.focus(); }; });
     setMode(mode);
     (mode === 'register' ? form.name : form.email).focus();
+  }
+
+  // Nach dem Klick auf den Link „Passwort zurücksetzen“
+  function openNewPasswordDialog() {
+    formModal(`
+      <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="npTitle" novalidate>
+        <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
+        <span class="logo-mark" aria-hidden="true"></span>
+        <h2 id="npTitle">Neues Passwort</h2>
+        <label class="field"><span>Neues Passwort</span>
+          <span class="pw-wrap"><input name="password" type="password" autocomplete="new-password" minlength="8"><button class="pw-toggle" type="button">Zeigen</button></span>
+          <small class="muted">Mindestens 8 Zeichen.</small></label>
+        <p class="form-error" role="alert" hidden></p>
+        <button class="btn primary wide" type="submit">Passwort speichern</button>
+      </form>`, async (f, close) => {
+      if (f.password.value.length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen lang sein.');
+      const { data: res, error } = await sb.auth.updateUser({ password: f.password.value });
+      if (error) throw error;
+      close();
+      if (!account) await finishLogin(res.user, 'login');
+      toast('Neues Passwort gespeichert.');
+    }).form.password.focus();
   }
 
   function openDeleteAccountDialog() {
@@ -2206,7 +2304,7 @@
         <p class="muted">Dein Konto und alle Sets darin werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.
           Die Sets auf diesem Gerät bleiben erhalten.</p>
         <label class="field"><span>Zur Bestätigung dein Passwort</span>
-          <span class="pw-wrap"><input name="password" type="password" autocomplete="current-password" required><button class="pw-toggle" type="button">Zeigen</button></span></label>
+          <span class="pw-wrap"><input name="password" type="password" autocomplete="current-password"><button class="pw-toggle" type="button">Zeigen</button></span></label>
         <p class="form-error" role="alert" hidden></p>
         <div class="row-actions">
           <span class="spacer"></span>
@@ -2215,7 +2313,12 @@
         </div>
       </form>`, async (f, close) => {
       if (!f.password.value) throw new Error('Bitte dein Passwort eingeben.');
-      await apiCall('DELETE', 'account', { password: f.password.value });
+      // Passwort prüfen, indem wir uns damit nochmal anmelden
+      const check = await sb.auth.signInWithPassword({ email: account.user.email, password: f.password.value });
+      if (check.error) throw new Error('Das Passwort stimmt nicht.');
+      const { error } = await sb.rpc('delete_my_account');
+      if (error) throw error;
+      await sb.auth.signOut({ scope: 'local' });
       close();
       signedOut('Dein Konto wurde gelöscht.');
     }).form.password.focus();
@@ -2231,7 +2334,7 @@
       confirmLabel: 'Abmelden',
     });
     if (!ok || !account) return;
-    try { await apiCall('POST', 'logout'); } catch (e) { /* Sitzung läuft sowieso ab */ }
+    try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* egal */ }
     data.sets = [];
     Store.save(data);
     signedOut('Abgemeldet.');
@@ -2270,24 +2373,60 @@
 
   accountBtn.onclick = () => (account ? openAccountMenu() : openAuthDialog('login'));
 
+  // Adresse der App ohne #… und ?…, für die Links in den E-Mails
+  const appUrl = () => location.origin + location.pathname;
+
   async function initAccount() {
-    try {
-      const res = await fetch('/api/health', { cache: 'no-store' });
-      const j = res.ok ? await res.json() : null;
-      apiAvailable = !!(j && j.ok);
-    } catch (e) {
-      apiAvailable = false;
-    }
-    if (!apiAvailable) return;
+    if (!BACKEND.url || !BACKEND.key) return;
+    apiAvailable = true;
     account = readAccount();
-    if (account && !account.token) account = null;
     updateAccountBtn();
     if (onPrivacyPage()) route(); // Abschnitt „Konto“ einblenden
     else if (!account) rerenderIfSafe(); // Hinweis „Melde dich an“ auf der Startseite
-    if (!account) return;
+
+    let lib;
     try {
-      account.user = (await apiCall('GET', 'me')).user;
-      const remote = await apiCall('GET', 'data');
+      lib = await import(BACKEND.lib);
+    } catch (e) {
+      // Offline: angemeldet bleiben, Änderungen werden später gespeichert
+      if (account) setSyncState(account.dirty ? 'offline' : 'ok');
+      return;
+    }
+    // PKCE: Links aus E-Mails kommen als ?code=… zurück, nicht im #, so bleibt das Seiten-Routing heil
+    sb = lib.createClient(BACKEND.url, BACKEND.key, {
+      auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'free-quiz:auth' },
+    });
+
+    sb.auth.onAuthStateChange((event, session) => {
+      // Aus dem Rückruf heraus keine weiteren Supabase-Aufrufe direkt starten
+      setTimeout(() => {
+        if (event === 'PASSWORD_RECOVERY') openNewPasswordDialog();
+        else if (event === 'SIGNED_OUT' && account) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
+      }, 0);
+    });
+
+    // Link aus einer E-Mail geöffnet? Fehler anzeigen, Adresse aufräumen
+    const params = new URLSearchParams(location.search);
+    const fromEmailLink = params.has('code');
+    if (params.has('error_description')) toast(`Link ungültig oder abgelaufen: ${params.get('error_description')}`);
+    if (params.has('code') || params.has('error') || params.has('error_description')) {
+      const { data: s } = await sb.auth.getSession(); // wartet, bis der Code eingelöst ist
+      history.replaceState(null, '', appUrl() + location.hash);
+      if (fromEmailLink && !s.session) toast('Deine E-Mail ist bestätigt. Melde dich jetzt an.');
+    }
+
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) {
+      if (account) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
+      return;
+    }
+    if (!account) {
+      if (fromEmailLink) { try { await finishLogin(session.user, 'confirmed'); } catch (e) { setSyncState('offline'); } }
+      return;
+    }
+    try {
+      account.user = { id: session.user.id, email: session.user.email, name: userName(session.user) };
+      const remote = await loadRemote();
       if (account.dirty) {
         adopt(remote, true); // Ungespeicherte Änderungen von diesem Gerät nicht verlieren
         await pushNow();
@@ -2298,8 +2437,8 @@
       setSyncState(account && account.dirty ? 'offline' : 'ok');
       rerenderIfSafe();
     } catch (e) {
-      if (e.status === 401) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
-      else { updateAccountBtn(); setSyncState('offline'); }
+      updateAccountBtn();
+      setSyncState('offline');
     }
   }
 
