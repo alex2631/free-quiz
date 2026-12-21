@@ -423,6 +423,20 @@
     return { columns: false, lines: rows.map((r) => rowText(r.words)).filter(Boolean) };
   }
 
+  // ---------- Konto: Sets von Gerät und Konto zusammenführen ----------
+
+  // Gleiche Set-ID: die neuere Fassung (updated) gewinnt. Sets, die nur auf
+  // einer Seite vorkommen, bleiben erhalten. Reihenfolge: zuletzt geändert zuerst.
+  function mergeSets(local, remote) {
+    const byId = new Map();
+    for (const s of [...(remote || []), ...(local || [])]) {
+      if (!s || typeof s.id !== 'string') continue;
+      const have = byId.get(s.id);
+      if (!have || (Number(s.updated) || 0) > (Number(have.updated) || 0)) byId.set(s.id, s);
+    }
+    return [...byId.values()].sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0));
+  }
+
   // ---------- Altersabfrage und Cookie-Einstellungen ----------
 
   // Gespeicherte Antwort auf «Bist du 18 Jahre oder älter?»: 'adult' | 'minor' | null
@@ -516,7 +530,7 @@
   const api = {
     uid, shuffle, parseImport, normalize, levenshtein, checkAnswer,
     isKnown, applyResult, pickSession, setStats, validProgress, sanitizeImport,
-    mergeFlash, markCard, cardState, parseAge, parseConsent, makeConsent, statsPreselected,
+    mergeFlash, markCard, cardState, parseAge, parseConsent, makeConsent, statsPreselected, mergeSets,
     cleanLines, looksLikeBlocks, splitBlocks, columnPairs, mergeLine, removeLine,
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,

@@ -75,3 +75,27 @@ npm test
 ```
 
 Braucht nur Node.js, keine weiteren Pakete.
+
+## Konto (Test-Backend)
+
+Zum Ausprobieren von Anmeldung und Synchronisieren gibt es einen kleinen Server ohne zusätzliche Pakete:
+
+```
+npm run server
+```
+
+Dann <http://localhost:5180> öffnen. Oben erscheint „Anmelden“ (nur wenn ein Backend unter `/api` antwortet;
+auf Netlify bleibt alles wie bisher nur im Browser).
+
+- Registrieren / Anmelden im Anmelde-Fenster, Konto-Menü mit Abmelden und Konto löschen
+- Sets, Fortschritt und Einstellungen werden nach jeder Änderung automatisch ins Konto gespeichert;
+  beim Anmelden werden die Sets vom Gerät mit denen im Konto zusammengeführt (neuere Fassung gewinnt)
+- Konflikte zwischen zwei Geräten werden zusammengeführt; ohne Verbindung wird später nachgeholt
+- Gespeichert wird in `server/data/` (nicht im Git): `users.json` (Passwörter nur als scrypt-Hash),
+  `sessions.json` (nur Hashes der Anmelde-Schlüssel), `sets/<konto-id>.json`
+- Schutz: Rate-Limit bei Anmelden/Registrieren, jedes Konto sieht nur seine Daten,
+  der Ordner `server/` wird nie ausgeliefert, Server nur auf `127.0.0.1` erreichbar
+- Tests: `tests/server.test.js`
+
+Später wird das durch ein richtiges Backend auf dem eigenen Server ersetzt (z. B. PocketBase);
+die App spricht nur mit `/api`.

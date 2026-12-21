@@ -4,7 +4,8 @@
   "description": "Lernkarten-App für die Schule: Karteikarten und Lernmodus, läuft direkt im Browser.",
   "private": true,
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "server": "node server/server.js"
   },
   "license": "MIT"
 }

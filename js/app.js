@@ -24,11 +24,13 @@
     if ('flash' in c) { delete c.flash; migrated = true; }
   }));
   let cleanup = []; // wird beim Seitenwechsel aufgeräumt (Tasten, Timer)
+  let apiAvailable = false; // läuft ein Backend unter /api? (siehe „Konto“)
+  let account = null;       // angemeldetes Konto oder null
 
   // ---------- Hilfsfunktionen ----------
 
   const $ = (sel) => app.querySelector(sel);
-  const save = () => Store.save(data);
+  const save = () => { const ok = Store.save(data); syncSoon(); return ok; };
   if (migrated) save();
   const findSet = (id) => data.sets.find((s) => s.id === id);
   const touch = (set) => { set.updated = Date.now(); save(); };
@@ -344,8 +346,10 @@
         </div>`}
       <section class="backup">
         <h2>Sicherung und geteilte Sets</h2>
-        <p class="muted">Deine Sets werden nur in diesem Browser gespeichert. Lade ab und zu eine Sicherung herunter.
-          Damit kannst du sie auch auf ein anderes Gerät übertragen.</p>
+        <p class="muted">${account
+          ? 'Deine Sets werden in deinem Konto gespeichert und sind auf allen Geräten da, auf denen du angemeldet bist. Eine Sicherung als Datei kannst du trotzdem herunterladen.'
+          : `Deine Sets werden nur in diesem Browser gespeichert. Lade ab und zu eine Sicherung herunter.
+          Damit kannst du sie auch auf ein anderes Gerät übertragen.${apiAvailable ? ' Oder melde dich an, dann sind sie überall da.' : ''}`}</p>
         <p class="muted">Hat dir jemand ein Set geschickt? Lade die Datei mit „Datei laden“.
           Ein Set verschickst du auf seiner Seite mit „Teilen“.</p>
         <div class="row-actions">
@@ -1939,11 +1943,364 @@
         <p>Free Quiz richtet sich an Personen ab 18 Jahren. Beim ersten Besuch fragen wir danach. Ein „Ja“ wird nur
           in deinem Browser gespeichert und nicht überprüft; ein „Nein“ wird nicht gespeichert.</p>
 
-        <h2>8. Deine Rechte</h2>
+        ${apiAvailable ? `<h2>8. Konto</h2>
+        <p>Wenn du ein Konto erstellst, speichert Free Quiz deine E-Mail-Adresse, deinen Namen, dein Passwort
+          (nur als verschlüsselter Hash, nie im Klartext) sowie deine Sets, deinen Fortschritt und deine Einstellungen,
+          damit du sie auf allen Geräten hast. Nach dem Anmelden liegt ein Anmelde-Schlüssel in deinem Browser
+          (30 Tage gültig). Du kannst dein Konto jederzeit im Konto-Menü löschen; dabei werden alle Daten im Konto entfernt.</p>` : ''}
+
+        <h2>${apiAvailable ? 9 : 8}. Deine Rechte</h2>
         <p>Nach dem Schweizer Datenschutzgesetz (DSG) kannst du Auskunft über deine Daten verlangen und ihre Berichtigung
           oder Löschung fordern. Melde dich dafür unter ${email}. Du kannst dich auch beim Eidgenössischen Datenschutz- und
           Öffentlichkeitsbeauftragten (EDÖB) beschweren.</p>
       </article>`;
+  }
+
+  // ---------- Konto: Anmelden, Registrieren, Synchronisieren ----------
+  // Nur sichtbar, wenn unter /api ein Backend antwortet (zum Testen: npm run server).
+  // Auf Netlify gibt es keins, dort bleibt alles wie bisher nur im Browser.
+
+  const ACCOUNT_KEY = 'free-quiz:account';
+  const accountBtn = document.getElementById('accountBtn');
+  let syncTimer = null;
+  let syncing = false;
+  let syncAgain = false;
+  let syncState = 'ok';
+
+  function readAccount() {
+    try { return JSON.parse(localStorage.getItem(ACCOUNT_KEY)) || null; } catch (e) { return null; }
+  }
+  function writeAccount() {
+    if (account) writeStore(ACCOUNT_KEY, JSON.stringify(account));
+    else { try { localStorage.removeItem(ACCOUNT_KEY); } catch (e) { /* egal */ } }
+  }
+
+  async function apiCall(method, route, body) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (account && account.token) headers.Authorization = `Bearer ${account.token}`;
+    let res;
+    try {
+      res = await fetch(`/api/${route}`, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    } catch (e) {
+      throw Object.assign(new Error('Keine Verbindung zum Server.'), { status: 0 });
+    }
+    let json = {};
+    try { json = await res.json(); } catch (e) { /* keine JSON-Antwort */ }
+    if (!res.ok) throw Object.assign(new Error(json.error || 'Etwas hat nicht geklappt.'), { status: res.status, body: json });
+    return json;
+  }
+
+  // Daten aus dem Konto übernehmen: zusammenführen (merge) oder das Konto gilt
+  function adopt(remote, merge) {
+    let remoteSets = remote.sets || [];
+    if (merge) {
+      // Sets, die schon im Konto waren und hier gelöscht wurden, nicht zurückholen
+      const synced = new Set(account.syncedIds || []);
+      const here = new Set(data.sets.map((s) => s.id));
+      remoteSets = remoteSets.filter((s) => !(synced.has(s.id) && !here.has(s.id)));
+    } else {
+      account.syncedIds = remoteSets.map((s) => s.id);
+    }
+    data.sets = merge ? FQ.mergeSets(data.sets, remoteSets) : remoteSets;
+    data.settings = { ...data.settings, ...(remote.settings || {}) };
+    account.rev = remote.rev || 0;
+    Store.save(data);
+    writeAccount();
+  }
+
+  // Nur Übersichtsseiten neu zeichnen, nie mitten in einer Lernrunde
+  function rerenderIfSafe() {
+    const view = location.hash.slice(1).split('/')[1] || '';
+    if (view === '' || view === 'set') route();
+  }
+
+  function setSyncState(state) {
+    syncState = state;
+    accountBtn.dataset.sync = state;
+    const el = document.getElementById('syncState');
+    if (el) el.textContent = syncText();
+  }
+  const syncText = () => ({
+    ok: '✓ Alles im Konto gespeichert',
+    saving: 'Wird gespeichert …',
+    offline: '⚠ Nicht gespeichert, keine Verbindung. Wird später nachgeholt.',
+  })[syncState];
+
+  function syncSoon() {
+    if (!account || !apiAvailable) return;
+    account.dirty = true;
+    writeAccount();
+    setSyncState('saving');
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(pushNow, 700);
+  }
+
+  async function pushNow() {
+    if (!account || !apiAvailable) return;
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    setSyncState('saving');
+    try {
+      for (let tries = 0; ; tries++) {
+        try {
+          const r = await apiCall('PUT', 'data', { rev: account.rev, sets: data.sets, settings: data.settings });
+          account.rev = r.rev;
+          account.dirty = false;
+          account.syncedIds = data.sets.map((s) => s.id);
+          writeAccount();
+          setSyncState('ok');
+          break;
+        } catch (e) {
+          // Ein anderes Gerät hat inzwischen gespeichert: zusammenführen und nochmal
+          if (e.status === 409 && tries === 0) { adopt(e.body, true); rerenderIfSafe(); continue; }
+          throw e;
+        }
+      }
+    } catch (e) {
+      if (e.status === 401) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
+      else { if (account) { account.dirty = true; writeAccount(); } setSyncState('offline'); }
+    } finally {
+      syncing = false;
+      if (syncAgain && account) { syncAgain = false; syncSoon(); }
+    }
+  }
+  window.addEventListener('online', () => { if (account && account.dirty) pushNow(); });
+
+  function signedOut(message) {
+    account = null;
+    writeAccount();
+    clearTimeout(syncTimer);
+    updateAccountBtn();
+    rerenderIfSafe();
+    if (message) toast(message);
+  }
+
+  const initial = (u) => esc(((u && (u.name || u.email)) || '?').trim().charAt(0).toUpperCase());
+
+  function updateAccountBtn() {
+    accountBtn.hidden = !apiAvailable;
+    if (!apiAvailable) return;
+    if (account && account.user) {
+      accountBtn.innerHTML = `<span class="avatar" aria-hidden="true">${initial(account.user)}</span><span class="acc-name">${esc(account.user.name)}</span>`;
+      accountBtn.setAttribute('aria-label', `Konto von ${account.user.name}`);
+      accountBtn.classList.add('signed-in');
+    } else {
+      accountBtn.textContent = 'Anmelden';
+      accountBtn.removeAttribute('aria-label');
+      accountBtn.classList.remove('signed-in');
+      delete accountBtn.dataset.sync;
+    }
+  }
+
+  // Kleines Fenster mit Formular (Anmelden, Konto löschen)
+  function formModal(html, onSubmit) {
+    const back = document.createElement('div');
+    back.className = 'modal-backdrop';
+    back.innerHTML = html;
+    const form = back.querySelector('form');
+    const errorEl = form.querySelector('.form-error');
+    const previousFocus = document.activeElement;
+    const close = () => {
+      back.classList.add('closing');
+      setTimeout(() => back.remove(), reducedMotion() ? 0 : 180);
+      if (previousFocus && previousFocus.focus) previousFocus.focus();
+    };
+    const showError = (msg) => { errorEl.textContent = msg; errorEl.hidden = !msg; };
+    back.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // Tasten nicht an die Seite darunter weitergeben
+      if (e.key === 'Escape') close();
+    });
+    back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
+    form.querySelectorAll('[data-close]').forEach((b) => { b.onclick = close; });
+    form.querySelectorAll('.pw-toggle').forEach((b) => {
+      b.onclick = () => {
+        const input = b.parentElement.querySelector('input');
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        b.textContent = show ? 'Verbergen' : 'Zeigen';
+      };
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector('[type="submit"]');
+      showError('');
+      btn.disabled = true;
+      try {
+        await onSubmit(form, close);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    document.body.appendChild(back);
+    return { back, form };
+  }
+
+  function openAuthDialog(mode = 'login') {
+    const { form } = formModal(`
+      <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="authTitle" novalidate>
+        <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
+        <span class="logo-mark" aria-hidden="true"></span>
+        <h2 id="authTitle"></h2>
+        <div class="tabs auth-tabs" role="tablist">
+          <button class="tab" type="button" role="tab" data-mode="login">Anmelden</button>
+          <button class="tab" type="button" role="tab" data-mode="register">Registrieren</button>
+        </div>
+        <label class="field" data-only="register"><span>Name</span>
+          <input name="name" autocomplete="nickname" maxlength="40" placeholder="Wie sollen wir dich nennen?"></label>
+        <label class="field"><span>E-Mail</span>
+          <input name="email" type="email" autocomplete="email" required placeholder="name@beispiel.ch"></label>
+        <label class="field"><span>Passwort</span>
+          <span class="pw-wrap"><input name="password" type="password" required minlength="8"><button class="pw-toggle" type="button">Zeigen</button></span>
+          <small class="muted" data-only="register">Mindestens 8 Zeichen.</small></label>
+        <p class="form-error" role="alert" hidden></p>
+        <button class="btn primary wide" type="submit"></button>
+        <p class="muted small test-note">Testversion: Konten und Sets werden nur auf diesem Computer
+          im Ordner <code>server/data</code> gespeichert.</p>
+      </form>`, async (f, close) => {
+      const email = f.email.value.trim();
+      const password = f.password.value;
+      if (!email || !f.email.checkValidity()) throw new Error('Bitte eine gültige E-Mail-Adresse eingeben.');
+      if (password.length < 8) throw new Error(mode === 'register' ? 'Das Passwort muss mindestens 8 Zeichen lang sein.' : 'Bitte dein Passwort eingeben.');
+      const res = await apiCall('POST', mode, { email, password, name: f.name.value.trim() });
+      account = { token: res.token, user: res.user, rev: 0, dirty: false };
+      // Sets von diesem Gerät mit denen im Konto zusammenführen und hochladen
+      let remote;
+      try { remote = await apiCall('GET', 'data'); } catch (err) { account = null; throw err; }
+      writeAccount();
+      adopt(remote, true);
+      await pushNow();
+      close();
+      updateAccountBtn();
+      setSyncState(syncState);
+      rerenderIfSafe();
+      toast(`${mode === 'register' ? 'Konto erstellt' : 'Angemeldet'}: ${account.user.name}. ${plural(data.sets.length, 'Set', 'Sets')} im Konto.`);
+    });
+
+    const setMode = (m) => {
+      mode = m;
+      form.querySelector('#authTitle').textContent = m === 'login' ? 'Willkommen zurück' : 'Konto erstellen';
+      form.querySelector('[type="submit"]').textContent = m === 'login' ? 'Anmelden' : 'Konto erstellen';
+      form.password.autocomplete = m === 'login' ? 'current-password' : 'new-password';
+      form.querySelectorAll('[data-only="register"]').forEach((el) => { el.hidden = m !== 'register'; });
+      form.querySelectorAll('.auth-tabs .tab').forEach((t) => {
+        const on = t.dataset.mode === m;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', on);
+      });
+      const err = form.querySelector('.form-error');
+      err.hidden = true;
+    };
+    form.querySelectorAll('.auth-tabs .tab').forEach((t) => { t.onclick = () => setMode(t.dataset.mode); });
+    setMode(mode);
+    (mode === 'register' ? form.name : form.email).focus();
+  }
+
+  function openDeleteAccountDialog() {
+    formModal(`
+      <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="delTitle" novalidate>
+        <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
+        <div class="modal-icon" aria-hidden="true">🗑</div>
+        <h2 id="delTitle">Konto löschen?</h2>
+        <p class="muted">Dein Konto und alle Sets darin werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.
+          Die Sets auf diesem Gerät bleiben erhalten.</p>
+        <label class="field"><span>Zur Bestätigung dein Passwort</span>
+          <span class="pw-wrap"><input name="password" type="password" autocomplete="current-password" required><button class="pw-toggle" type="button">Zeigen</button></span></label>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="row-actions">
+          <span class="spacer"></span>
+          <button class="btn" type="button" data-close>Abbrechen</button>
+          <button class="btn danger-solid" type="submit">Endgültig löschen</button>
+        </div>
+      </form>`, async (f, close) => {
+      if (!f.password.value) throw new Error('Bitte dein Passwort eingeben.');
+      await apiCall('DELETE', 'account', { password: f.password.value });
+      close();
+      signedOut('Dein Konto wurde gelöscht.');
+    }).form.password.focus();
+  }
+
+  async function logout() {
+    if (account.dirty) await pushNow();
+    const ok = await confirmDialog({
+      title: 'Abmelden?',
+      text: account && account.dirty
+        ? 'Achtung: Einige Änderungen konnten nicht im Konto gespeichert werden (keine Verbindung) und gehen verloren. Deine Sets werden von diesem Gerät entfernt.'
+        : 'Deine Sets bleiben in deinem Konto gespeichert und werden von diesem Gerät entfernt. Nach dem Anmelden sind sie wieder da.',
+      confirmLabel: 'Abmelden',
+    });
+    if (!ok || !account) return;
+    try { await apiCall('POST', 'logout'); } catch (e) { /* Sitzung läuft sowieso ab */ }
+    data.sets = [];
+    Store.save(data);
+    signedOut('Abgemeldet.');
+    if (location.hash === '#/' || location.hash === '') route(); else location.hash = '#/';
+  }
+
+  function openAccountMenu() {
+    const old = document.querySelector('.account-menu');
+    if (old) { old.remove(); return; }
+    const menu = document.createElement('div');
+    menu.className = 'account-menu';
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = `
+      <div class="am-head"><span class="avatar big" aria-hidden="true">${initial(account.user)}</span>
+        <div><strong>${esc(account.user.name)}</strong><span class="muted small">${esc(account.user.email)}</span></div></div>
+      <p class="am-sync muted small" id="syncState">${syncText()}</p>
+      <button type="button" role="menuitem" data-act="logout">Abmelden</button>
+      <button type="button" role="menuitem" class="danger" data-act="delete">Konto löschen</button>`;
+    document.body.appendChild(menu);
+    const r = accountBtn.getBoundingClientRect();
+    menu.style.top = `${r.bottom + 8}px`;
+    menu.style.right = `${Math.max(8, document.documentElement.clientWidth - r.right)}px`;
+    const closeMenu = () => {
+      menu.remove();
+      document.removeEventListener('mousedown', outside, true);
+      document.removeEventListener('keydown', onEsc, true);
+    };
+    const outside = (e) => { if (!menu.contains(e.target) && !accountBtn.contains(e.target)) closeMenu(); };
+    const onEsc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); accountBtn.focus(); } };
+    document.addEventListener('mousedown', outside, true);
+    document.addEventListener('keydown', onEsc, true);
+    menu.querySelector('[data-act="logout"]').onclick = () => { closeMenu(); logout(); };
+    menu.querySelector('[data-act="delete"]').onclick = () => { closeMenu(); openDeleteAccountDialog(); };
+    menu.querySelector('button').focus();
+  }
+
+  accountBtn.onclick = () => (account ? openAccountMenu() : openAuthDialog('login'));
+
+  async function initAccount() {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      const j = res.ok ? await res.json() : null;
+      apiAvailable = !!(j && j.ok);
+    } catch (e) {
+      apiAvailable = false;
+    }
+    if (!apiAvailable) return;
+    account = readAccount();
+    if (account && !account.token) account = null;
+    updateAccountBtn();
+    if (onPrivacyPage()) route(); // Abschnitt „Konto“ einblenden
+    else if (!account) rerenderIfSafe(); // Hinweis „Melde dich an“ auf der Startseite
+    if (!account) return;
+    try {
+      account.user = (await apiCall('GET', 'me')).user;
+      const remote = await apiCall('GET', 'data');
+      if (account.dirty) {
+        adopt(remote, true); // Ungespeicherte Änderungen von diesem Gerät nicht verlieren
+        await pushNow();
+      } else if (remote.rev !== account.rev) {
+        adopt(remote, false); // Sonst gilt der Stand im Konto
+      }
+      updateAccountBtn();
+      setSyncState(account && account.dirty ? 'offline' : 'ok');
+      rerenderIfSafe();
+    } catch (e) {
+      if (e.status === 401) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
+      else { updateAccountBtn(); setSyncState('offline'); }
+    }
   }
 
   // ---------- Hell / Dunkel ----------
@@ -1969,4 +2326,5 @@
   window.addEventListener('hashchange', route);
   applyConsent();
   route();
+  initAccount();
 })();
