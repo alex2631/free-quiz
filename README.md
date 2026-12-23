@@ -65,8 +65,8 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 | `css/style.css` | Gestaltung (mit Dark Mode) |
 | `fonts/` | Schriftart Outfit (freie Lizenz, `OFL.txt`) |
 | `js/theme.js` | setzt Hell/Dunkel vor dem Zeichnen der Seite |
-| `_headers` | Sicherheits-Header und erlaubte Adressen, für Netlify und Cloudflare |
-| `netlify.toml` | Hosting bei Netlify: Weiterleitung der alten Adresse |
+| `_headers` | Sicherheits-Header und erlaubte Adressen, für Cloudflare und die Vorschau |
+| `netlify.toml` | Altes Hosting: Weiterleitung der Netlify-Adresse |
 | `wrangler.jsonc`, `.assetsignore` | Hosting bei Cloudflare: Einstellungen und Dateien, die nicht hochgeladen werden |
 | `js/logic.js` | Lernlogik ohne Oberfläche: Antworten prüfen, Wiederholung, Import |
 | `js/storage.js` | Speichern im Browser |
@@ -118,14 +118,10 @@ Eigene Statistik:
 - Konto freischalten: `insert into private.stats_admins select id from auth.users where email = '...';`
 - Ändert sich, wofür die Zustimmung gilt, `CONSENT_VERSION` in `js/logic.js` erhöhen: dann fragt der Banner alle nochmal
 
-Umzug zu Cloudflare (vorbereitet, noch nicht umgestellt):
+Hosting bei Cloudflare (seit 23. Dezember 2026, vorher Netlify):
 
-1. Diese Dateien nach GitHub pushen
-2. Cloudflare: Workers & Pages, Projekt aus dem GitHub-Repository `free-quiz` erstellen. Name `free-quiz`, Branch `main`,
-   Build-Befehl leer, Deploy-Befehl `npx wrangler deploy`
-3. Auf der Testadresse (`….workers.dev`) prüfen. Für den Login dort die Adresse in Cloudflare Turnstile erlauben
-4. Domain `nostec.site` in Cloudflare hinzufügen. Heutige DNS-Einträge: `A nostec.site 75.2.60.5` und
-   `CNAME www free-quiz-j3xi.netlify.app`, keine E-Mail-Einträge, kein DNSSEC
-5. Bei INWX die Nameserver von Cloudflare eintragen und warten, bis die Domain aktiv ist (Netlify läuft weiter)
-6. `nostec.site` dem Projekt als eigene Domain zuweisen, `www` auf `nostec.site` umleiten
-7. Hoster in `js/app.js` (`SITE.host`) ändern, `workers.dev`-Adresse abschalten, zuletzt die automatischen Netlify-Deploys stoppen
+- Worker `free-quiz`, verbunden mit diesem GitHub-Repository. Jeder Push auf `main` wird veröffentlicht (`npx wrangler deploy`)
+- Domain bei INWX, DNS bei Cloudflare. Route `nostec.site/*` zeigt auf den Worker. Die DNS-Einträge müssen auf „Proxied“ stehen;
+  ihre Ziele (Netlify) werden nicht mehr benutzt
+- `www` leitet per Redirect Rule auf `nostec.site` um, „Always Use HTTPS“ ist eingeschaltet
+- `netlify.toml` wird nur noch gebraucht, solange das Netlify-Projekt besteht

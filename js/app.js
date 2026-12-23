@@ -1726,7 +1726,7 @@
   const SITE = {
     owner: 'Sebastian Schwerzer, 4056 Basel', // verantwortliche Person, z. B. 'Vorname Nachname, Ort'
     email: 'saffr0nko4la@outlook.de',        // Kontakt für Datenschutzfragen
-    host: 'Netlify, Inc., San Francisco (USA)', // wo die Website liegt (bei Umzug anpassen)
+    host: 'Cloudflare, Inc., San Francisco (USA)', // wo die Website liegt (bei Umzug anpassen)
     updated: 'Dezember 2026',
   };
 

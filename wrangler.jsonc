@@ -3,5 +3,8 @@
   "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
   "name": "free-quiz",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "." }
+  "assets": { "directory": "." },
+  // nostec.site ist im Cloudflare-Dashboard als Route verbunden; die Testadressen bleiben aus
+  "workers_dev": false,
+  "preview_urls": false
 }

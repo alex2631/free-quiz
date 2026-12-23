@@ -1,8 +1,9 @@
-# Sicherheits-Header für alle Dateien. Gilt für Netlify, Cloudflare und die lokale Vorschau.
+# Sicherheits-Header für alle Dateien. Gilt für Cloudflare und die lokale Vorschau.
 # Content-Security-Policy: nur diese Adressen darf die Seite laden. Kommt ein neuer Dienst dazu,
 # muss seine Adresse hier bei script-src und connect-src ergänzt werden. Höchstens 2000 Zeichen pro Zeile.
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/ https://cdn.jsdelivr.net/npm/iceberg-js@0.8.1/ https://cdn.jsdelivr.net/npm/tslib@2.8.1/ https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/ https://challenges.cloudflare.com; worker-src 'self' blob: https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/; connect-src 'self' https://tffskrgrfpaukykjwmfh.supabase.co; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
