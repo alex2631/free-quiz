@@ -32,6 +32,8 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Tab') root.classList.add('kbd'); }, true);
   document.addEventListener('pointerdown', () => root.classList.remove('kbd'), true);
 
+  const themeBtn = document.getElementById('themeBtn');
+
   // ---------- Hilfsfunktionen ----------
 
   const $ = (sel) => app.querySelector(sel);
@@ -149,7 +151,7 @@
   // Konfetti zum Feiern (ohne Bibliothek, reine CSS-Animation)
   function confetti(amount = 90) {
     if (reducedMotion()) return;
-    const colors = ['#0e8a6c', '#f2a93b', '#2bb48f', '#ef6b6b', '#5b8def', '#f7d046'];
+    const colors = ['#4255ff', '#51cfff', '#ffcd1f', '#59e8b5', '#ff8a8a', '#a8b1ff'];
     const layer = document.createElement('div');
     layer.className = 'confetti';
     layer.setAttribute('aria-hidden', 'true');
@@ -460,8 +462,11 @@
     app.innerHTML = `
       <section class="set-hero">
         <a class="back" href="#/">‹ Alle Sets</a>
-        <p class="set-meta">${plural(set.cards.length, 'Begriff', 'Begriffe')}</p>
-        <h1 class="set-title">${esc(set.title)}</h1>
+        <div class="set-top">
+        <div>
+          <h1 class="set-title">${esc(set.title)}</h1>
+          <p class="set-meta">${plural(set.cards.length, 'Begriff', 'Begriffe')}</p>
+        </div>
         <div class="round-actions">
           <a class="round-btn" href="#/edit/${set.id}" title="Bearbeiten" aria-label="Bearbeiten">${ico('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>')}</a>
           ${hasCards ? `<button class="round-btn" id="shareBtn" type="button" title="Teilen" aria-label="Teilen">${ico('<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.9l7.6-3.8M8.2 13.1l7.6 3.8"/>')}</button>` : ''}
@@ -469,24 +474,21 @@
           ${hasCards ? `<button class="round-btn" id="resetBtn" type="button" title="Lernfortschritt zurücksetzen" aria-label="Lernfortschritt zurücksetzen">${ico('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/>')}</button>` : ''}
           <button class="round-btn danger" id="deleteSetBtn" type="button" title="Set löschen" aria-label="Set löschen">${ico('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>')}</button>
         </div>
+        </div>
         ${hasCards ? `
-        <p class="section-label">Üben</p>
         <div class="modes">
           <a class="mode" href="#/cards/${set.id}">
             <svg class="mode-art" viewBox="0 0 64 48" aria-hidden="true"><rect x="10" y="6" width="38" height="26" rx="5" class="a2"/><rect x="16" y="14" width="38" height="26" rx="5" class="a1"/><path d="M23 24h18M23 31h11" class="ln"/></svg>
-            <strong>Karteikarten</strong>
-            <span class="mode-sub">${fc.known ? `${fc.known}/${st.total} gekonnt` : 'Umdrehen'}</span>
+            <span class="mode-text"><strong>Karteikarten</strong><span class="mode-sub">${fc.known ? `${fc.known}/${st.total} gekonnt` : 'Umdrehen'}</span></span>
           </a>
           <a class="mode" href="#/learn/${set.id}">
             <svg class="mode-art" viewBox="0 0 64 48" aria-hidden="true"><path d="M10 40h44" class="ln2"/><path d="M18 34l4-10 20-20 6 6-20 20z" class="a1"/><path d="M38 8l6 6" class="ln"/><circle cx="14" cy="40" r="3" class="a2"/></svg>
-            <strong>Lernen</strong>
-            <span class="mode-sub">${todo ? `${todo} zu lernen` : 'Alles gelernt ✓'}</span>
+            <span class="mode-text"><strong>Lernen</strong><span class="mode-sub">${todo ? `${todo} zu lernen` : 'Alles gelernt ✓'}</span></span>
           </a>
           ${set.cards.length >= 2 ? `
           <a class="mode" href="#/choice/${set.id}">
             <svg class="mode-art" viewBox="0 0 64 48" aria-hidden="true"><rect x="8" y="5" width="48" height="10" rx="5" class="a2"/><rect x="8" y="19" width="48" height="10" rx="5" class="a1"/><rect x="8" y="33" width="48" height="10" rx="5" class="a2"/><path d="M14 24l3 3 5-6" class="ck"/></svg>
-            <strong>Multiple Choice</strong>
-            <span class="mode-sub">Auswählen</span>
+            <span class="mode-text"><strong>Multiple Choice</strong><span class="mode-sub">Auswählen</span></span>
           </a>` : ''}
         </div>` : ''}
       </section>
@@ -1398,7 +1400,7 @@
           <span class="label">${showTerm ? 'Begriff' : 'Definition'}</span>
           <div class="prompt">${esc(prompt)}</div>
         </div>
-        <p class="muted small">Tippe ${s.current.answerLabel === 'Begriff' ? 'den Begriff' : 'die Definition'} ein</p>
+        <p class="ask-hint">Tippe ${s.current.answerLabel === 'Begriff' ? 'den Begriff' : 'die Definition'} ein</p>
         <input id="answer" class="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Deine Antwort">
         <div class="row-actions">
           <button class="btn subtle" id="dontKnow" type="button">Weiß ich nicht</button>
@@ -1612,7 +1614,7 @@
           <span class="label">${showTerm ? 'Begriff' : 'Definition'}</span>
           <div class="prompt">${esc(showTerm ? card.term : card.definition)}</div>
         </div>
-        <p class="muted small">Wähle ${showTerm ? 'die richtige Definition' : 'den richtigen Begriff'}</p>
+        <p class="ask-hint">Wähle ${showTerm ? 'die richtige Definition' : 'den richtigen Begriff'}</p>
         <div class="mc-options">
           ${options.map((o, i) => `
             <button class="mc-option" type="button" data-i="${i}" style="--i:${i}">
@@ -2121,13 +2123,15 @@
     accountBtn.hidden = !apiAvailable;
     if (!apiAvailable) return;
     if (account && account.user) {
-      accountBtn.innerHTML = `<span class="avatar" aria-hidden="true">${initial(account.user)}</span><span class="acc-name">${esc(account.user.name)}</span>`;
+      accountBtn.innerHTML = `<span class="avatar" aria-hidden="true">${initial(account.user)}</span>`;
       accountBtn.setAttribute('aria-label', `Konto von ${account.user.name}`);
       accountBtn.classList.add('signed-in');
+      themeBtn.hidden = true; // steht angemeldet im Kontomenü
     } else {
       accountBtn.textContent = 'Anmelden';
       accountBtn.removeAttribute('aria-label');
       accountBtn.classList.remove('signed-in');
+      themeBtn.hidden = false;
       delete accountBtn.dataset.sync;
     }
   }
@@ -2368,12 +2372,30 @@
       <div class="am-head"><span class="avatar big" aria-hidden="true">${initial(account.user)}</span>
         <div><strong>${esc(account.user.name)}</strong><span class="muted small">${esc(account.user.email)}</span></div></div>
       <p class="am-sync muted small" id="syncState">${syncText()}</p>
-      <button type="button" role="menuitem" data-act="logout">Abmelden</button>
-      <button type="button" role="menuitem" class="danger" data-act="delete">Konto löschen</button>`;
+      <div class="am-group">
+        <button type="button" role="menuitem" data-act="theme"></button>
+      </div>
+      <div class="am-group">
+        <button type="button" role="menuitem" data-act="logout">Abmelden</button>
+      </div>
+      <div class="am-group">
+        <a role="menuitem" href="#/datenschutz" data-act="privacy">Datenschutzerklärung</a>
+        <button type="button" role="menuitem" data-act="cookies">Cookie-Einstellungen</button>
+        <button type="button" role="menuitem" class="danger" data-act="delete">Konto löschen</button>
+      </div>`;
+    const themeItem = menu.querySelector('[data-act="theme"]');
+    const drawThemeItem = () => {
+      const dark = document.documentElement.dataset.theme === 'dark';
+      themeItem.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${dark
+        ? '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'
+        : '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5z"/>'}</svg>${dark ? 'Heller Modus' : 'Nachtmodus'}`;
+    };
+    drawThemeItem();
     document.body.appendChild(menu);
     const r = accountBtn.getBoundingClientRect();
     menu.style.top = `${r.bottom + 8}px`;
     menu.style.right = `${Math.max(8, document.documentElement.clientWidth - r.right)}px`;
+    menu.style.maxHeight = `calc(100vh - ${r.bottom + 16}px)`;
     const closeMenu = () => {
       menu.remove();
       document.removeEventListener('mousedown', outside, true);
@@ -2383,6 +2405,9 @@
     const onEsc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); accountBtn.focus(); } };
     document.addEventListener('mousedown', outside, true);
     document.addEventListener('keydown', onEsc, true);
+    themeItem.onclick = () => { toggleTheme(); drawThemeItem(); };
+    menu.querySelector('[data-act="privacy"]').onclick = closeMenu;
+    menu.querySelector('[data-act="cookies"]').onclick = () => { closeMenu(); document.getElementById('cookieBtn').click(); };
     menu.querySelector('[data-act="logout"]').onclick = () => { closeMenu(); logout(); };
     menu.querySelector('[data-act="delete"]').onclick = () => { closeMenu(); openDeleteAccountDialog(); };
     menu.querySelector('button').focus();
@@ -2461,12 +2486,11 @@
 
   // ---------- Hell / Dunkel ----------
 
-  const themeBtn = document.getElementById('themeBtn');
   function updateThemeButton() {
     const dark = document.documentElement.dataset.theme === 'dark';
     themeBtn.title = dark ? 'Zu hellem Design wechseln' : 'Zu dunklem Design wechseln';
   }
-  themeBtn.onclick = () => {
+  function toggleTheme() {
     const root = document.documentElement;
     const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
     root.classList.add('theme-switching'); // Farben weich überblenden
@@ -2474,7 +2498,8 @@
     try { localStorage.setItem('free-quiz:theme', next); } catch (e) { /* egal */ }
     updateThemeButton();
     setTimeout(() => root.classList.remove('theme-switching'), 400);
-  };
+  }
+  themeBtn.onclick = toggleTheme;
   updateThemeButton();
 
   // ---------- Start ----------

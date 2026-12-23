@@ -63,6 +63,7 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 |---|---|
 | `index.html` | Grundgerüst der Seite |
 | `css/style.css` | Gestaltung (mit Dark Mode) |
+| `fonts/` | Schriftart Outfit (freie Lizenz, `OFL.txt`) |
 | `js/logic.js` | Lernlogik ohne Oberfläche: Antworten prüfen, Wiederholung, Import |
 | `js/storage.js` | Speichern im Browser |
 | `js/app.js` | Oberfläche und Seiten |
