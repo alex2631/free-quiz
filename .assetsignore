@@ -1,0 +1,9 @@
+# Diese Dateien lädt Cloudflare nicht auf die Website hoch
+.*
+node_modules
+tests
+*.md
+*.toml
+*.jsonc
+package.json
+package-lock.json

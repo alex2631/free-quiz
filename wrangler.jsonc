@@ -1,0 +1,7 @@
+// Cloudflare Workers: statische Seite ohne Build-Schritt und ohne Servercode
+{
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  "name": "free-quiz",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "." }
+}

@@ -65,7 +65,9 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 | `css/style.css` | Gestaltung (mit Dark Mode) |
 | `fonts/` | Schriftart Outfit (freie Lizenz, `OFL.txt`) |
 | `js/theme.js` | setzt Hell/Dunkel vor dem Zeichnen der Seite |
-| `netlify.toml` | Hosting: Weiterleitung und Sicherheits-Header (erlaubte Adressen) |
+| `_headers` | Sicherheits-Header und erlaubte Adressen, für Netlify und Cloudflare |
+| `netlify.toml` | Hosting bei Netlify: Weiterleitung der alten Adresse |
+| `wrangler.jsonc`, `.assetsignore` | Hosting bei Cloudflare: Einstellungen und Dateien, die nicht hochgeladen werden |
 | `js/logic.js` | Lernlogik ohne Oberfläche: Antworten prüfen, Wiederholung, Import |
 | `js/storage.js` | Speichern im Browser |
 | `js/app.js` | Oberfläche und Seiten |
@@ -105,7 +107,7 @@ Sicherheit:
 - Bot-Schutz mit Cloudflare Turnstile (Widget «Free Quiz», erlaubt für nostec.site und localhost); aus, wenn `captchaKey` in `BACKEND` leer ist.
   Einschalten: Site Key in `js/app.js` eintragen und veröffentlichen, **danach** im Supabase-Dashboard unter
   Authentication → Attack Protection den Secret Key eintragen. Der Secret Key gehört nie in dieses Projekt.
-- Neue externe Dienste müssen in `netlify.toml` in der Content-Security-Policy erlaubt werden
+- Neue externe Dienste müssen in `_headers` in der Content-Security-Policy erlaubt werden
 
 Eigene Statistik:
 
@@ -115,3 +117,15 @@ Eigene Statistik:
 - Seite `#/statistik` (Menüpunkt im Kontomenü) nur für Konten in `private.stats_admins`; `get_stats(days)` prüft das in der Datenbank
 - Konto freischalten: `insert into private.stats_admins select id from auth.users where email = '...';`
 - Ändert sich, wofür die Zustimmung gilt, `CONSENT_VERSION` in `js/logic.js` erhöhen: dann fragt der Banner alle nochmal
+
+Umzug zu Cloudflare (vorbereitet, noch nicht umgestellt):
+
+1. Diese Dateien nach GitHub pushen
+2. Cloudflare: Workers & Pages, Projekt aus dem GitHub-Repository `free-quiz` erstellen. Name `free-quiz`, Branch `main`,
+   Build-Befehl leer, Deploy-Befehl `npx wrangler deploy`
+3. Auf der Testadresse (`….workers.dev`) prüfen. Für den Login dort die Adresse in Cloudflare Turnstile erlauben
+4. Domain `nostec.site` in Cloudflare hinzufügen. Heutige DNS-Einträge: `A nostec.site 75.2.60.5` und
+   `CNAME www free-quiz-j3xi.netlify.app`, keine E-Mail-Einträge, kein DNSSEC
+5. Bei INWX die Nameserver von Cloudflare eintragen und warten, bis die Domain aktiv ist (Netlify läuft weiter)
+6. `nostec.site` dem Projekt als eigene Domain zuweisen, `www` auf `nostec.site` umleiten
+7. Hoster in `js/app.js` (`SITE.host`) ändern, `workers.dev`-Adresse abschalten, zuletzt die automatischen Netlify-Deploys stoppen

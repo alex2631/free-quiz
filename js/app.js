@@ -2625,6 +2625,7 @@
   // ---------- Statistik-Seite ----------
 
   let statsDays = 30;
+  const STATS_REFRESH = 30000; // offene Seite alle 30 Sekunden aktualisieren
   const STATS_LABELS = {
     page: { home: 'Startseite', new: 'Neues Set', set: 'Set-Übersicht', edit: 'Set bearbeiten', cards: 'Karteikarten', learn: 'Lernen', choice: 'Multiple Choice', privacy: 'Datenschutz' },
     device: { mobile: 'Handy', tablet: 'Tablet', desktop: 'Computer' },
@@ -2642,15 +2643,43 @@
       <div class="seg stats-range" role="group" aria-label="Zeitraum">
         ${[7, 30, 90].map((d) => `<button type="button" data-days="${d}" aria-pressed="${d === statsDays}">${d} Tage</button>`).join('')}
       </div>
-      <div id="statsBody" aria-live="polite"><p class="muted">Wird geladen …</p></div>`;
+      <p id="statsTime" class="muted small"></p>
+      <div id="statsBody"><p class="muted">Wird geladen …</p></div>`;
     const body = $('#statsBody');
+    const time = $('#statsTime');
+    let shown = ''; // zuletzt gezeichnete Zahlen
+    let loadedAt = 0;
+    let busy = false;
     const load = async () => {
       const wanted = statsDays;
-      const { data: st, error } = await sb.rpc('get_stats', { days: wanted });
+      let st = null;
+      busy = true;
+      try {
+        const res = await sb.rpc('get_stats', { days: wanted });
+        if (!res.error) st = res.data;
+      } catch (e) { /* wie ein Fehler vom Server */ }
       if (!body.isConnected || wanted !== statsDays) return; // inzwischen weitergeklickt
-      if (error) body.innerHTML = '<p class="muted">Die Zahlen konnten nicht geladen werden. Versuch es später nochmal.</p>';
-      else drawStats(body, st);
+      busy = false;
+      loadedAt = Date.now();
+      if (!st) {
+        // Alte Zahlen stehen lassen, falls schon welche da sind
+        if (shown) time.textContent = 'Aktualisieren hat nicht geklappt. Neuer Versuch in 30 Sekunden.';
+        else body.innerHTML = '<p class="muted">Die Zahlen konnten nicht geladen werden. Neuer Versuch in 30 Sekunden.</p>';
+        return;
+      }
+      time.textContent = `Stand ${new Date().toLocaleTimeString('de-CH')} · aktualisiert sich alle 30 Sekunden`;
+      const next = JSON.stringify(st);
+      if (next === shown) return; // nichts Neues: nicht neu zeichnen
+      shown = next;
+      const open = !!body.querySelector('details[open]');
+      drawStats(body, st);
+      if (open) body.querySelector('details').open = true;
     };
+    // Nur solange der Tab sichtbar ist; beim Zurückkommen gleich nachholen
+    const refresh = () => { if (!document.hidden && !busy && Date.now() - loadedAt >= STATS_REFRESH - 500) load(); };
+    const timer = setInterval(refresh, STATS_REFRESH);
+    document.addEventListener('visibilitychange', refresh);
+    cleanup.push(() => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); });
     app.querySelectorAll('[data-days]').forEach((b) => {
       b.onclick = () => {
         statsDays = Number(b.dataset.days);
