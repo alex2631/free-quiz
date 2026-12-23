@@ -117,6 +117,7 @@ Eigene Statistik:
 - `track_session(event)` hält für angemeldete Konten in `private.stats_sessions` fest, von wann bis wann sie da waren
   (`login`/`open` = Beginn, `ping` jede Minute bei Aktivität, `logout` = abgemeldet; nach 30 Minuten Pause neuer Eintrag; pg_cron löscht nach 30 Tagen)
 - Seite `#/statistik` (Menüpunkt im Kontomenü) nur für Konten in `private.stats_admins`; `get_stats(days)` prüft das in der Datenbank
+- Profil `#/statistik/<Konto-ID>` (Klick auf einen Namen): `get_account_stats(account)` liefert nur, was mit Zustimmung erfasst wurde
 - Konto freischalten: `insert into private.stats_admins select id from auth.users where email = '...';`
 - Ändert sich, wofür die Zustimmung gilt, `CONSENT_VERSION` in `js/logic.js` erhöhen: dann fragt der Banner alle nochmal
 

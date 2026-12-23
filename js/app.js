@@ -9,7 +9,7 @@
  *   #/learn/ID    Lernmodus
  *   #/choice/ID   Multiple Choice
  *   #/datenschutz Datenschutzerklärung
- *   #/statistik   Besucherzahlen (nur für berechtigte Konten)
+ *   #/statistik   Besucherzahlen (nur für berechtigte Konten), #/statistik/<Konto-ID> Profil
  */
 (function () {
   'use strict';
@@ -213,7 +213,7 @@
     else if (view === 'learn') renderLearn(set);
     else if (view === 'choice') renderChoice(set);
     else if (view === 'datenschutz') renderPrivacy();
-    else if (view === 'statistik') renderStats();
+    else if (view === 'statistik') renderStats(id);
     else renderHome();
     updateGate();
     trackView();
@@ -1931,7 +1931,7 @@
           <li>
             <div><strong>Statistik</strong>
               <span class="muted small">Wir zählen, welche Art von Seite aufgerufen wird, dazu Gerätetyp und ungefähre Region, als Summen pro Tag.
-                <strong>Wenn du angemeldet bist, sieht der Betreiber auch deinen Kontonamen und von wann bis wann du da warst</strong>
+                <strong>Wenn du angemeldet bist, sieht der Betreiber auch deinen Kontonamen, deine E-Mail-Adresse und von wann bis wann du da warst</strong>
                 (Datum und Uhrzeit), dazu wie viele Seiten du aufgerufen hast, aber nicht welche. Die Zahlen liegen bei uns, nicht bei einem Werbe- oder Statistikdienst.</span></div>
             <label class="switch"><input type="checkbox" id="catStatistik" ${stat ? 'checked' : ''}><span></span><em class="sr-only">Statistik erlauben</em></label>
           </li>
@@ -2019,7 +2019,8 @@
             an welchen Tagen du Free Quiz genutzt hast und wie viele Seiten du an dem Tag aufgerufen hast. Ausserdem speichern wir
             Datum und Uhrzeit, wann du dich anmeldest oder Free Quiz angemeldet öffnest, wann du zuletzt aktiv warst und ob du dich
             abgemeldet hast. Dafür meldet dein Browser, solange du die Seite benutzt, etwa jede Minute, dass du noch da bist. Der Betreiber sieht das
-            zusammen mit deinem Kontonamen, um zu verstehen, wie regelmässig Free Quiz genutzt wird. Welche Seiten oder Sets du geöffnet
+            zusammen mit deinem Kontonamen und deiner E-Mail-Adresse, um zu verstehen, wie regelmässig Free Quiz genutzt wird. Er kann es auch pro Konto als Profil
+            ansehen: deine Besuche der letzten 30 Tage, die Nutzungszeit pro Tag, die üblichen Uhrzeiten und seit wann es dein Konto gibt. Welche Seiten oder Sets du geöffnet
             hast, wird dabei nicht gespeichert. Die Uhrzeiten löschen wir nach 30 Tagen, die übrigen Angaben nach 90 Tagen, alles sofort, wenn du dein Konto löschst.
             Wählst du Statistik ab, kommen keine neuen dazu; frühere löschen wir auf Anfrage auch vorher.</li>
         </ul>
@@ -2657,6 +2658,7 @@
   // ---------- Statistik-Seite ----------
 
   let statsDays = 7;
+  const statsNames = new Map(); // Konto-ID → Name, damit das Profil den Namen sofort zeigt
   let statsAllSessions = false; // alle Besuche zeigen statt nur der neuesten
   const STATS_REFRESH = 30000; // offene Seite alle 30 Sekunden aktualisieren
   const STATS_LABELS = {
@@ -2665,17 +2667,18 @@
     region: { CH: 'Schweiz', DE: 'Deutschland', AT: 'Österreich', LI: 'Liechtenstein', europe: 'Übriges Europa', other: 'Rest der Welt' },
   };
 
-  async function renderStats() {
+  async function renderStats(accountId) {
     document.title = 'Statistik · Free Quiz';
-    const head = '<a class="back" href="#/">‹ Alle Sets</a><h1>Statistik</h1>';
+    const head = accountId ? `<a class="back" href="#/statistik">‹ Statistik</a><h1>${esc(statsNames.get(accountId) || 'Profil')}</h1>` : '<a class="back" href="#/">‹ Alle Sets</a><h1>Statistik</h1>';
+    statsAllSessions = false;
     if (!statsAdmin) {
       app.innerHTML = `${head}<p class="muted">${account && !statsReady ? 'Wird geladen …' : 'Diese Seite ist nur für den Betreiber von Free Quiz. Melde dich mit dem richtigen Konto an.'}</p>`;
       return;
     }
     app.innerHTML = `${head}
-      <div class="seg stats-range" role="group" aria-label="Zeitraum">
+      ${accountId ? '' : `<div class="seg stats-range" role="group" aria-label="Zeitraum">
         ${[7, 30, 90].map((d) => `<button type="button" data-days="${d}" aria-pressed="${d === statsDays}">${d} Tage</button>`).join('')}
-      </div>
+      </div>`}
       <p id="statsTime" class="muted small"></p>
       <div id="statsBody"><p class="muted">Wird geladen …</p></div>`;
     const body = $('#statsBody');
@@ -2688,8 +2691,8 @@
       let st = null;
       busy = true;
       try {
-        const res = await sb.rpc('get_stats', { days: wanted });
-        if (!res.error) st = res.data;
+        const res = accountId ? await sb.rpc('get_account_stats', { account: accountId }) : await sb.rpc('get_stats', { days: wanted });
+        if (!res.error) st = res.data || 'none';
       } catch (e) { /* wie ein Fehler vom Server */ }
       if (!body.isConnected || wanted !== statsDays) return; // inzwischen weitergeklickt
       busy = false;
@@ -2701,14 +2704,20 @@
         return;
       }
       time.textContent = `Stand ${new Date().toLocaleTimeString('de-CH')} · aktualisiert sich alle 30 Sekunden`;
+      if (st === 'none') {
+        shown = '';
+        body.innerHTML = '<p class="muted">Zu diesem Konto gibt es keine Angaben. Es wurde gelöscht oder hat keine Statistik erlaubt.</p>';
+        return;
+      }
       const next = JSON.stringify(st);
       if (next === shown) return; // nichts Neues: nicht neu zeichnen
+      const again = shown !== ''; // nur beim Aktualisieren an derselben Stelle bleiben
       shown = next;
       const open = !!body.querySelector('details[open]');
       const scroll = window.scrollY;
-      drawStats(body, st);
+      if (accountId) drawProfile(body, st); else drawStats(body, st);
       if (open) body.querySelector('details').open = true;
-      window.scrollTo(0, scroll);
+      if (again) window.scrollTo(0, scroll);
     };
     // Nur solange der Tab sichtbar ist; beim Zurückkommen gleich nachholen
     const refresh = () => { if (!document.hidden && !busy && Date.now() - loadedAt >= STATS_REFRESH - 500) load(); };
@@ -2725,17 +2734,127 @@
     load();
   }
 
+  // Besuche angemeldeter Konten, nach Tag gruppiert, immer in Schweizer Zeit
+  const ZURICH = { timeZone: 'Europe/Zurich' };
+  const SESSIONS_SHOWN = 20;
+  const statsNum = (n) => Number(n).toLocaleString('de-CH');
+  const statsDate = (iso, opts) => new Date(`${iso}T12:00:00`).toLocaleDateString('de-CH', opts);
+  const statsShort = (iso) => statsDate(iso, { day: 'numeric', month: 'short' });
+  const profileLink = (a) => (a.id ? `<a href="#/statistik/${esc(a.id)}">${esc(a.name)}</a>` : esc(a.name));
+
+  // withName: Spalte mit Namen, auf der Profilseite unnötig
+  function sessionTable(sessions, withName) {
+    if (!sessions.length) return '<p class="muted small">In diesem Zeitraum gibt es keine Einträge.</p>';
+    const clock = (t) => new Date(t).toLocaleTimeString('de-CH', { ...ZURICH, hour: '2-digit', minute: '2-digit' });
+    const dayOf = (t) => new Date(t).toLocaleDateString('de-CH', { ...ZURICH, weekday: 'short', day: 'numeric', month: 'long' });
+    const list = statsAllSessions ? sessions : sessions.slice(0, SESSIONS_SHOWN);
+    const rows = list.map((s, i) => {
+      const day = dayOf(s.start);
+      const head = i === 0 || dayOf(list[i - 1].start) !== day ? `<tr class="day"><th colspan="${withName ? 4 : 3}" scope="rowgroup">${day}</th></tr>` : '';
+      const end = s.online ? '<strong class="online">jetzt da</strong>'
+        : `${clock(s.end)}${dayOf(s.end) !== day ? ' (Folgetag)' : ''}<small>${s.out ? 'abgemeldet' : 'zuletzt aktiv'}</small>`;
+      return `${head}<tr>${withName ? `<td>${profileLink(s)}</td>` : ''}<td>${clock(s.start)}<small>${s.via === 'login' ? 'angemeldet' : 'geöffnet'}</small></td>
+        <td>${end}</td><td>${FQ.durationText(new Date(s.end) - new Date(s.start))}</td></tr>`;
+    }).join('');
+    return `<div class="stat-table sessions"><table>
+      <thead><tr>${withName ? '<th>Name</th>' : ''}<th>Von</th><th>Bis</th><th>Dauer</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+      ${list.length < sessions.length ? `<button class="btn" type="button" data-more>Alle ${sessions.length} anzeigen</button>` : ''}
+      <p class="muted small">„Abgemeldet“ steht nur da, wenn jemand auf „Abmelden“ geklickt hat. Sonst siehst du, wann die Person zuletzt aktiv war,
+        auf etwa eine Minute genau. Nach 30 Minuten Pause beginnt ein neuer Eintrag. Einträge werden nach 30 Tagen gelöscht.</p>`;
+  }
+
+  // Säulendiagramm. items: [{ value, title, lines }], labels: Beschriftung unter der Achse, each: eine pro Säule
+  function columnChart(items, { labels, each = false, minMax = 5 }) {
+    const peak = Math.max(...items.map((d) => d.value));
+    const max = Math.max(minMax, FQ.niceMax(peak)); // sonst sieht schon ein sehr kleiner Wert nach viel aus
+    const ticks = max % 2 === 0 ? [max, max / 2, 0] : [max, 0];
+    const labelled = (d) => d.value > 0 && (each || d.value === peak);
+    return `<div class="vchart">
+      <div class="vc-axis" aria-hidden="true">${ticks.map((t) => `<span style="bottom:${(t / max) * 100}%">${statsNum(t)}</span>`).join('')}</div>
+      <div class="vc-plot">
+        ${ticks.map((t) => `<i class="vc-line" style="bottom:${(t / max) * 100}%"></i>`).join('')}
+        <div class="vc-cols">${items.map((d, i) => `<div class="vc-slot" data-i="${i}"><span style="height:${(d.value / max) * 100}%">${labelled(d) ? `<b>${statsNum(d.value)}</b>` : ''}</span></div>`).join('')}</div>
+        <div class="vc-tip" hidden></div>
+      </div>
+      <div class="vc-dates${each ? ' each' : ''}" aria-hidden="true">${labels.map((l) => `<span>${l}</span>`).join('')}</div>
+    </div>`;
+  }
+
+  // Hinweis beim Überfahren oder Antippen einer Säule
+  function wireChart(chart, items) {
+    const cols = chart.querySelector('.vc-cols');
+    const tip = chart.querySelector('.vc-tip');
+    const show = (e) => {
+      const slot = e.target.closest('.vc-slot');
+      cols.querySelectorAll('.on').forEach((x) => x.classList.remove('on'));
+      tip.hidden = !slot;
+      if (!slot) return;
+      slot.classList.add('on');
+      const d = items[Number(slot.dataset.i)];
+      tip.innerHTML = `<strong>${d.title}</strong>${d.lines.map((l) => `<span>${l}</span>`).join('')}`;
+      const x = slot.offsetLeft + slot.offsetWidth / 2;
+      tip.style.left = `${Math.min(Math.max(x, tip.offsetWidth / 2), cols.offsetWidth - tip.offsetWidth / 2)}px`;
+    };
+    cols.addEventListener('pointerover', show);
+    cols.addEventListener('pointerdown', show);
+    cols.addEventListener('pointerleave', () => { tip.hidden = true; cols.querySelectorAll('.on').forEach((x) => x.classList.remove('on')); });
+  }
+  const threeLabels = (days) => [0, Math.floor((days.length - 1) / 2), days.length - 1].map((i) => statsShort(days[i].day));
+  const longDay = (iso) => statsDate(iso, { weekday: 'short', day: 'numeric', month: 'long' });
+
+  // Profil eines Kontos: nur Angaben, die mit Zustimmung zur Statistik erfasst wurden
+  function drawProfile(body, p) {
+    const { days, sessions } = p;
+    const total = sessions.reduce((a, s) => a + (new Date(s.end) - new Date(s.start)), 0);
+    const active = days.filter((d) => d.views > 0 || d.seconds > 0).length;
+    const top = p.hours.indexOf(Math.max(...p.hours));
+    const fullDate = (t) => new Date(t).toLocaleDateString('de-CH', { ...ZURICH, day: 'numeric', month: 'long', year: 'numeric' });
+    const last = sessions[0];
+    const lastText = !last ? '' : last.online ? 'jetzt da'
+      : `zuletzt da am ${new Date(last.end).toLocaleString('de-CH', { ...ZURICH, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`;
+    const mins = (sec) => Math.round(sec / 60);
+    const dayItems = days.map((d) => ({ value: mins(d.seconds), title: longDay(d.day), lines: [FQ.durationText(d.seconds * 1000), plural(d.views, 'Aufruf', 'Aufrufe')] }));
+    const hourItems = p.hours.map((sec, h) => ({ value: mins(sec), title: `${h}–${h + 1} Uhr`, lines: [sec > 0 ? FQ.durationText(sec * 1000) : 'nie da'] }));
+    dayItems.forEach((d, i) => { if (!days[i].seconds) d.lines[0] = 'keine Zeit erfasst'; });
+
+    document.title = `${p.name} · Statistik · Free Quiz`;
+    app.querySelector('h1').textContent = p.name;
+    body.innerHTML = `
+      <p class="profile-mail">${esc(p.email)}</p>
+      <p class="muted">Konto seit ${fullDate(p.created)}${lastText ? ` · ${lastText}` : ''}</p>
+      <div class="stats profile">
+        <div><span class="num">${sessions.length ? FQ.durationText(total) : '–'}</span>Zeit in 30 Tagen</div>
+        <div><span class="num">${statsNum(sessions.length)}</span>${sessions.length === 1 ? 'Besuch' : 'Besuche'} an ${plural(active, 'Tag', 'Tagen')}</div>
+        <div><span class="num">${sessions.length ? FQ.durationText(total / sessions.length) : '–'}</span>pro Besuch im Schnitt</div>
+      </div>
+      <section class="stat-box"><h2>Minuten pro Tag</h2>${columnChart(dayItems, { labels: threeLabels(days), minMax: 10 })}
+        <details class="stat-table"><summary>Als Tabelle anzeigen</summary>
+          <table><thead><tr><th>Tag</th><th>Zeit</th><th>Aufrufe</th></tr></thead>
+          <tbody>${[...days].reverse().map((d) => `<tr><td>${statsDate(d.day, { day: '2-digit', month: '2-digit', year: 'numeric' })}</td><td>${d.seconds ? FQ.durationText(d.seconds * 1000) : '–'}</td><td>${statsNum(d.views)}</td></tr>`).join('')}</tbody></table>
+        </details>
+      </section>
+      <section class="stat-box"><h2>Minuten nach Uhrzeit</h2>${columnChart(hourItems, { labels: ['0 Uhr', '12 Uhr', '24 Uhr'], minMax: 10 })}
+        ${p.hours[top] > 0 ? `<p class="muted small">Am meisten Zeit zwischen ${top} und ${top + 1} Uhr.</p>` : ''}
+      </section>
+      <section class="stat-box"><h2>Alle Besuche</h2>${sessionTable(sessions, false)}</section>
+      <p class="muted small">Gezeigt wird nur, was mit Zustimmung zu „Statistik“ erfasst wurde. Uhrzeiten gibt es seit dem 23. Dezember 2026.
+        Ist jemand auf zwei Geräten gleichzeitig da, zählt die Zeit doppelt.</p>`;
+    const charts = body.querySelectorAll('.vchart');
+    wireChart(charts[0], dayItems);
+    wireChart(charts[1], hourItems);
+    const more = body.querySelector('[data-more]');
+    if (more) more.onclick = () => { statsAllSessions = true; drawProfile(body, p); };
+  }
+
   function drawStats(body, st) {
-    const num = (n) => Number(n).toLocaleString('de-CH');
-    const date = (iso, opts) => new Date(`${iso}T12:00:00`).toLocaleDateString('de-CH', opts);
-    const short = (iso) => date(iso, { day: 'numeric', month: 'short' });
+    const num = statsNum;
+    const date = statsDate;
+    const short = statsShort;
     const { days } = st;
     const sum = (key) => days.reduce((a, d) => a + d[key], 0);
-    const peak = Math.max(...days.map((d) => d.visits));
-    const max = Math.max(5, FQ.niceMax(peak)); // mindestens 5, sonst sieht schon ein einzelner Besucher nach viel aus
-    const labelled = (d) => d.visits > 0 && (days.length <= 7 || d.visits === peak);
-    const ticks = max > 1 && max % 2 === 0 ? [max, max / 2, 0] : [max, 0];
-    const marks = [0, Math.floor((days.length - 1) / 2), days.length - 1];
+    const week = days.length <= 7;
+    const items = days.map((d) => ({ value: d.visits, title: longDay(d.day), lines: [plural(d.visits, 'Besucher', 'Besucher'), plural(d.views, 'Aufruf', 'Aufrufe')] }));
     const bars = (metric) => {
       const rows = Object.entries(st.groups[metric] || {}).sort((a, b) => b[1] - a[1]);
       const total = rows.reduce((a, [, n]) => a + n, 0);
@@ -2744,20 +2863,8 @@
           <span class="hb-track"><span class="hb-fill" style="width:${(n / total) * 100}%"></span></span>
           <span class="hb-num">${num(n)}<small>${FQ.shareText(n, total)}</small></span></li>`).join('')}</ul>` : '<p class="muted small">Noch keine Daten.</p>';
     };
-    // Besuche angemeldeter Konten, nach Tag gruppiert, immer in Schweizer Zeit
-    const zurich = { timeZone: 'Europe/Zurich' };
-    const clock = (t) => new Date(t).toLocaleTimeString('de-CH', { ...zurich, hour: '2-digit', minute: '2-digit' });
-    const dayOf = (t) => new Date(t).toLocaleDateString('de-CH', { ...zurich, weekday: 'short', day: 'numeric', month: 'long' });
     const sessions = st.sessions || [];
-    const sessionRows = (list) => list.map((s, i) => {
-      const day = dayOf(s.start);
-      const head = i === 0 || dayOf(list[i - 1].start) !== day ? `<tr class="day"><th colspan="4" scope="rowgroup">${day}</th></tr>` : '';
-      const end = s.online ? '<strong class="online">jetzt da</strong>'
-        : `${clock(s.end)}${dayOf(s.end) !== day ? ' (Folgetag)' : ''}<small>${s.out ? 'abgemeldet' : 'zuletzt aktiv'}</small>`;
-      return `${head}<tr><td>${esc(s.name)}</td><td>${clock(s.start)}<small>${s.via === 'login' ? 'angemeldet' : 'geöffnet'}</small></td>
-        <td>${end}</td><td>${FQ.durationText(new Date(s.end) - new Date(s.start))}</td></tr>`;
-    }).join('');
-    const SHOWN = 20;
+    [...sessions, ...(st.accounts || [])].forEach((a) => statsNames.set(a.id, a.name));
     body.innerHTML = `
       <div class="stats">
         <div><span class="num">${num(days[days.length - 1].visits)}</span>Besucher heute</div>
@@ -2766,17 +2873,7 @@
       </div>
       <section class="stat-box">
         <h2>Besucher pro Tag</h2>
-        <div class="vchart">
-          <div class="vc-axis" aria-hidden="true">${ticks.map((t) => `<span style="bottom:${(t / max) * 100}%">${num(t)}</span>`).join('')}</div>
-          <div class="vc-plot">
-            ${ticks.map((t) => `<i class="vc-line" style="bottom:${(t / max) * 100}%"></i>`).join('')}
-            <div class="vc-cols">${days.map((d, i) => `<div class="vc-slot" data-i="${i}"><span style="height:${(d.visits / max) * 100}%">${labelled(d) ? `<b>${num(d.visits)}</b>` : ''}</span></div>`).join('')}</div>
-            <div class="vc-tip" hidden></div>
-          </div>
-          <div class="vc-dates${days.length <= 7 ? ' each' : ''}" aria-hidden="true">${days.length <= 7
-            ? days.map((d) => `<span>${date(d.day, { day: 'numeric', month: 'numeric' })}</span>`).join('')
-            : marks.map((i) => `<span>${short(days[i].day)}</span>`).join('')}</div>
-        </div>
+        ${columnChart(items, week ? { each: true, labels: days.map((d) => statsDate(d.day, { day: 'numeric', month: 'numeric' })) } : { labels: threeLabels(days) })}
         ${st.since && st.since > days[0].day ? `<p class="muted small">Gezählt wird seit dem ${date(st.since, { day: 'numeric', month: 'long', year: 'numeric' })}. Davor gibt es keine Zahlen.</p>` : ''}
         <details class="stat-table"><summary>Als Tabelle anzeigen</summary>
           <table><thead><tr><th>Tag</th><th>Besucher</th><th>Aufrufe</th></tr></thead>
@@ -2790,43 +2887,22 @@
       </div>
       <section class="stat-box">
         <h2>Wer war wann da?</h2>
-        ${sessions.length ? `<div class="stat-table sessions"><table>
-          <thead><tr><th>Name</th><th>Von</th><th>Bis</th><th>Dauer</th></tr></thead>
-          <tbody>${sessionRows(statsAllSessions ? sessions : sessions.slice(0, SHOWN))}</tbody></table></div>
-          ${!statsAllSessions && sessions.length > SHOWN ? `<button class="btn" type="button" id="moreSessions">Alle ${sessions.length} anzeigen</button>` : ''}`
-          : '<p class="muted small">In diesem Zeitraum war noch kein angemeldetes Konto da.</p>'}
-        <p class="muted small">„Abgemeldet“ steht nur da, wenn jemand auf „Abmelden“ geklickt hat. Sonst siehst du, wann die Person zuletzt aktiv war,
-          auf etwa eine Minute genau. Nach 30 Minuten Pause beginnt ein neuer Eintrag. Einträge werden nach 30 Tagen gelöscht.</p>
+        ${sessionTable(sessions, true)}
       </section>
       <section class="stat-box">
         <h2>Angemeldete Konten</h2>
         ${(st.accounts || []).length ? `<div class="stat-table accounts"><table>
           <thead><tr><th>Name</th><th>Tage</th><th>Aufrufe</th><th>Zuletzt</th></tr></thead>
-          <tbody>${st.accounts.map((a) => `<tr><td>${esc(a.name)}</td><td>${num(a.days)}</td><td>${num(a.views)}</td><td>${a.last === days[days.length - 1].day ? 'heute' : short(a.last)}</td></tr>`).join('')}</tbody></table></div>`
+          <tbody>${st.accounts.map((a) => `<tr><td>${profileLink(a)}</td><td>${num(a.days)}</td><td>${num(a.views)}</td><td>${a.last === days[days.length - 1].day ? 'heute' : short(a.last)}</td></tr>`).join('')}</tbody></table></div>`
           : '<p class="muted small">In diesem Zeitraum war noch kein angemeldetes Konto da.</p>'}
       </section>
       <p class="muted small">Gezählt wird nur, wer „Statistik“ erlaubt hat. Ein Besucher ist ein Browser pro Tag: Wer an drei Tagen kommt, zählt als drei Besuche.
         Deine eigenen Besuche mit diesem Konto zählen nicht mit.</p>`;
 
-    const more = body.querySelector('#moreSessions');
+    const more = body.querySelector('[data-more]');
     if (more) more.onclick = () => { statsAllSessions = true; drawStats(body, st); };
 
-    const cols = body.querySelector('.vc-cols');
-    const tip = body.querySelector('.vc-tip');
-    const show = (e) => {
-      const slot = e.target.closest('.vc-slot');
-      cols.querySelectorAll('.on').forEach((x) => x.classList.remove('on'));
-      tip.hidden = !slot;
-      if (!slot) return;
-      slot.classList.add('on');
-      const d = days[Number(slot.dataset.i)];
-      tip.innerHTML = `<strong>${date(d.day, { weekday: 'short', day: 'numeric', month: 'long' })}</strong><span>${plural(d.visits, 'Besucher', 'Besucher')}</span><span>${plural(d.views, 'Aufruf', 'Aufrufe')}</span>`;
-      const x = slot.offsetLeft + slot.offsetWidth / 2;
-      tip.style.left = `${Math.min(Math.max(x, tip.offsetWidth / 2), cols.offsetWidth - tip.offsetWidth / 2)}px`;
-    };
-    cols.addEventListener('pointerover', show);
-    cols.addEventListener('pointerdown', show);
-    cols.addEventListener('pointerleave', () => { tip.hidden = true; cols.querySelectorAll('.on').forEach((x) => x.classList.remove('on')); });
+    wireChart(body.querySelector('.vchart'), items);
   }
 
   // ---------- Hell / Dunkel ----------

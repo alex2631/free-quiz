@@ -855,6 +855,10 @@ mark.todo { background: color-mix(in srgb, var(--learn) 30%, transparent); color
 .stat-table .day th { padding-top: 1rem; font-weight: 650; }
 .stat-table .online { color: var(--link); }
 .stat-table.sessions + .btn { margin-top: 0.8rem; }
+.profile-mail { margin: 0.6rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.profile-mail + p { margin-top: 0.2rem; }
+.stats.profile .num { font-size: 1.25rem; line-height: 1.3; }
+.stat-table td a { color: var(--link); font-weight: 600; }
 .stat-table.accounts td:first-child, .stat-table.sessions td:first-child { overflow-wrap: anywhere; }
 .stat-table summary { cursor: pointer; color: var(--link); font-size: 0.9rem; font-weight: 500; }
 .stat-table table { width: 100%; margin-top: 0.6rem; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
