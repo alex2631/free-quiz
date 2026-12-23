@@ -446,24 +446,63 @@
 
   // Gespeicherte Cookie-Auswahl prüfen. Notwendiges ist immer an; optionale
   // Kategorien sind nur an, wenn sie ausdrücklich gewählt wurden.
+  // Erhöhen, wenn sich ändert, wofür zugestimmt wird: dann fragt der Banner alle nochmal.
+  // 2 = eigene Statistik eingeführt (vorher war keine aktiv)
+  const CONSENT_VERSION = 2;
+
   function parseConsent(raw, categories = ['statistik']) {
     let obj = raw;
     if (typeof raw === 'string') {
       try { obj = JSON.parse(raw); } catch (e) { return null; }
     }
-    if (!obj || typeof obj !== 'object' || obj.v !== 1) return null;
-    const consent = { v: 1, at: typeof obj.at === 'string' ? obj.at : '' };
+    if (!obj || typeof obj !== 'object' || obj.v !== CONSENT_VERSION) return null;
+    const consent = { v: CONSENT_VERSION, at: typeof obj.at === 'string' ? obj.at : '' };
     for (const key of categories) consent[key] = obj[key] === true;
     return consent;
   }
 
   // choice: 'none' (alle ablehnen) | 'all' (alle akzeptieren) | { statistik: true, … } (Auswahl)
   function makeConsent(choice, categories = ['statistik'], now = new Date()) {
-    const consent = { v: 1, at: now.toISOString() };
+    const consent = { v: CONSENT_VERSION, at: now.toISOString() };
     for (const key of categories) {
       consent[key] = choice === 'all' ? true : choice === 'none' ? false : !!(choice && choice[key] === true);
     }
     return consent;
+  }
+
+  // ---------- Statistik ----------
+
+  // „Statistik“ im Banner vorauswählen? Nur mit Schweizer Zeitzone, denn in der EU/im EWR
+  // (auch Liechtenstein) zählt ein vorausgewähltes Häkchen nicht als Zustimmung.
+  function statsPreselected(timeZone) {
+    return timeZone === 'Europe/Zurich';
+  }
+
+  // Ungefähre Region aus der Zeitzone des Geräts (keine Ortung, keine IP-Adresse)
+  function statsRegion(timeZone) {
+    const zones = { 'Europe/Zurich': 'CH', 'Europe/Berlin': 'DE', 'Europe/Busingen': 'DE', 'Europe/Vienna': 'AT', 'Europe/Vaduz': 'LI' };
+    const tz = String(timeZone || '');
+    return Object.hasOwn(zones, tz) ? zones[tz] : tz.startsWith('Europe/') ? 'europe' : 'other';
+  }
+
+  function statsDevice(width, touch) {
+    if (!touch) return 'desktop';
+    return width < 700 ? 'mobile' : 'tablet';
+  }
+
+  // Seite für die Statistik: nur die Art der Seite, nie welches Set. null = nicht zählen.
+  function statsPage(hash) {
+    const view = String(hash || '').replace(/^#/, '').split('/')[1] || '';
+    if (view === '') return 'home';
+    if (view === 'datenschutz') return 'privacy';
+    return ['new', 'set', 'edit', 'cards', 'learn', 'choice'].includes(view) ? view : null;
+  }
+
+  // Runde Obergrenze für die Achse: 1, 2, 5, 10, 20, 50, …
+  function niceMax(n) {
+    if (!(n > 1)) return 1;
+    const p = 10 ** Math.floor(Math.log10(n));
+    return [1, 2, 5, 10].map((f) => f * p).find((v) => v >= n);
   }
 
   // ---------- Set teilen ----------
@@ -524,6 +563,7 @@
     uid, shuffle, parseImport, normalize, levenshtein, checkAnswer,
     isKnown, applyResult, pickSession, setStats, validProgress, sanitizeImport,
     mergeFlash, markCard, cardState, parseAge, parseConsent, makeConsent, mergeSets,
+    statsPreselected, statsRegion, statsDevice, statsPage, niceMax,
     cleanLines, looksLikeBlocks, splitBlocks, columnPairs, mergeLine, removeLine,
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,

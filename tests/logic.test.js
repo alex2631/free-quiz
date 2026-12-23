@@ -359,8 +359,8 @@ test('parseAge akzeptiert nur adult oder minor', () => {
 
 test('makeConsent: ablehnen, akzeptieren und Auswahl', () => {
   const now = new Date('2026-12-14T10:00:00Z');
-  assert.deepEqual(FQ.makeConsent('none', ['statistik'], now), { v: 1, at: '2026-12-14T10:00:00.000Z', statistik: false });
-  assert.deepEqual(FQ.makeConsent('all', ['statistik'], now), { v: 1, at: '2026-12-14T10:00:00.000Z', statistik: true });
+  assert.deepEqual(FQ.makeConsent('none', ['statistik'], now), { v: 2, at: '2026-12-14T10:00:00.000Z', statistik: false });
+  assert.deepEqual(FQ.makeConsent('all', ['statistik'], now), { v: 2, at: '2026-12-14T10:00:00.000Z', statistik: true });
   assert.equal(FQ.makeConsent({ statistik: true }, ['statistik'], now).statistik, true);
   assert.equal(FQ.makeConsent({ statistik: 'ja' }, ['statistik'], now).statistik, false); // nur echtes true zählt
   assert.equal(FQ.makeConsent({}, ['statistik'], now).statistik, false);
@@ -369,9 +369,9 @@ test('makeConsent: ablehnen, akzeptieren und Auswahl', () => {
 test('parseConsent prüft gespeicherte Auswahl, nichts ist voreingestellt', () => {
   const saved = JSON.stringify(FQ.makeConsent('all'));
   assert.equal(FQ.parseConsent(saved).statistik, true);
-  assert.equal(FQ.parseConsent('{"v":1}').statistik, false);
+  assert.equal(FQ.parseConsent('{"v":2}').statistik, false);
   assert.equal(FQ.parseConsent('kaputt'), null);
-  assert.equal(FQ.parseConsent('{"v":2,"statistik":true}'), null);
+  assert.equal(FQ.parseConsent('{"v":1,"statistik":true}'), null);
   assert.equal(FQ.parseConsent(null), null);
 });
 
@@ -382,4 +382,31 @@ test('mergeSets: neuere Fassung gewinnt, nichts geht verloren', () => {
   assert.deepEqual(merged.map((s) => s.title), ['C', 'A neu', 'B']);
   assert.equal(FQ.mergeSets([{ id: 'x', title: 'lokal', updated: 1 }], [{ id: 'x', title: 'Konto', updated: 2 }])[0].title, 'Konto');
   assert.deepEqual(FQ.mergeSets([], null), []);
+});
+
+test('Statistik: Vorauswahl nur in der Schweiz, Region aus der Zeitzone', () => {
+  assert.equal(FQ.statsPreselected('Europe/Zurich'), true);
+  for (const tz of ['Europe/Berlin', 'Europe/Vaduz', 'America/New_York', '']) assert.equal(FQ.statsPreselected(tz), false);
+  assert.equal(FQ.statsRegion('Europe/Zurich'), 'CH');
+  assert.equal(FQ.statsRegion('Europe/Berlin'), 'DE');
+  assert.equal(FQ.statsRegion('Europe/Paris'), 'europe');
+  assert.equal(FQ.statsRegion('Asia/Tokyo'), 'other');
+  assert.equal(FQ.statsRegion('constructor'), 'other');
+  assert.equal(FQ.statsRegion(undefined), 'other');
+});
+
+test('Statistik: Seitenart ohne Set-ID, eigene Statistik-Seite zählt nicht', () => {
+  assert.equal(FQ.statsPage(''), 'home');
+  assert.equal(FQ.statsPage('#/'), 'home');
+  assert.equal(FQ.statsPage('#/cards/abc123'), 'cards');
+  assert.equal(FQ.statsPage('#/datenschutz'), 'privacy');
+  assert.equal(FQ.statsPage('#/statistik'), null);
+  assert.equal(FQ.statsPage('#/quatsch'), null);
+});
+
+test('Statistik: Gerät und runde Achse', () => {
+  assert.equal(FQ.statsDevice(390, true), 'mobile');
+  assert.equal(FQ.statsDevice(820, true), 'tablet');
+  assert.equal(FQ.statsDevice(500, false), 'desktop');
+  assert.deepEqual([0, 1, 2, 3, 7, 12, 50, 51].map(FQ.niceMax), [1, 1, 2, 5, 10, 20, 50, 100]);
 });

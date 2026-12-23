@@ -48,11 +48,11 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 
 - **Altersabfrage, Cookie-Banner, Datenschutz**
   - beim ersten Besuch: „Bist du 18 Jahre oder älter?“; bei „Nein“ wird der Zugang gesperrt (nicht gespeichert: nach dem Neuladen kommt die Frage wieder; „Ja“ wird gespeichert)
-  - danach Cookie-Banner mit „Notwendig“ (immer aktiv) und „Statistik“ (immer vorausgewählt),
+  - danach Cookie-Banner mit „Notwendig“ (immer aktiv) und „Statistik“ (vorausgewählt nur mit Schweizer Zeitzone, sonst aus),
     Knöpfe „Alle akzeptieren“ (farbig) / „Auswahl speichern“ / „Alle ablehnen“
   - im Footer: „Datenschutz“ (Seite `#/datenschutz`) und „Cookie-Einstellungen“ zum Ändern der Auswahl
-  - Angaben für die Datenschutzerklärung (verantwortliche Person, E-Mail, Hoster, Statistik-Tool)
-    stehen oben im Abschnitt `SITE` in `js/app.js`; ein Statistik-Skript wird nur mit Erlaubnis geladen
+  - Angaben für die Datenschutzerklärung (verantwortliche Person, E-Mail, Hoster)
+    stehen oben im Abschnitt `SITE` in `js/app.js`
 
 - **Animationen**: Seiten und Kacheln gleiten rein, Buttons reagieren auf Maus und Klick, Karten ploppen rein,
   falsche Antworten wackeln, Konfetti wenn alles sitzt (aus, wenn im System „Bewegung reduzieren“ eingestellt ist)
@@ -106,3 +106,12 @@ Sicherheit:
   Einschalten: Site Key in `js/app.js` eintragen und veröffentlichen, **danach** im Supabase-Dashboard unter
   Authentication → Attack Protection den Secret Key eintragen. Der Secret Key gehört nie in dieses Projekt.
 - Neue externe Dienste müssen in `netlify.toml` in der Content-Security-Policy erlaubt werden
+
+Eigene Statistik:
+
+- `track_view(...)` zählt Seitenaufrufe in `private.stats_daily` (nur Tagessummen, keine IP-Adressen).
+  Für angemeldete Konten zusätzlich Tag und Anzahl Aufrufe in `private.stats_accounts` (nicht welche Seiten; pg_cron löscht nach 90 Tagen).
+  Gezählt wird nur mit Zustimmung im Banner und nur auf nostec.site
+- Seite `#/statistik` (Menüpunkt im Kontomenü) nur für Konten in `private.stats_admins`; `get_stats(days)` prüft das in der Datenbank
+- Konto freischalten: `insert into private.stats_admins select id from auth.users where email = '...';`
+- Ändert sich, wofür die Zustimmung gilt, `CONSENT_VERSION` in `js/logic.js` erhöhen: dann fragt der Banner alle nochmal

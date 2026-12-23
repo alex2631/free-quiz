@@ -9,6 +9,7 @@
  *   #/learn/ID    Lernmodus
  *   #/choice/ID   Multiple Choice
  *   #/datenschutz Datenschutzerklärung
+ *   #/statistik   Besucherzahlen (nur für berechtigte Konten)
  */
 (function () {
   'use strict';
@@ -212,8 +213,10 @@
     else if (view === 'learn') renderLearn(set);
     else if (view === 'choice') renderChoice(set);
     else if (view === 'datenschutz') renderPrivacy();
+    else if (view === 'statistik') renderStats();
     else renderHome();
     updateGate();
+    trackView();
     window.scrollTo(0, 0);
     // Neue Seite sanft einblenden
     app.classList.remove('page-enter');
@@ -1724,9 +1727,6 @@
     owner: 'Sebastian Schwerzer, 4056 Basel', // verantwortliche Person, z. B. 'Vorname Nachname, Ort'
     email: 'saffr0nko4la@outlook.de',        // Kontakt für Datenschutzfragen
     host: 'Netlify, Inc., San Francisco (USA)', // wo die Website liegt (bei Umzug anpassen)
-    // Statistik-Tool, z. B. { name: 'Umami', provider: '…', src: 'https://…/script.js', attrs: { 'data-website-id': '…' } }
-    // Wird nur geladen, wenn im Cookie-Banner „Statistik“ erlaubt ist.
-    analytics: null,
     updated: 'Dezember 2026',
   };
 
@@ -1747,7 +1747,6 @@
   }
   let consent = FQ.parseConsent(readStore(CONSENT_KEY), CONSENT_CATEGORIES);
   let bannerOpen = false; // auch nach der Auswahl über „Cookie-Einstellungen“ zu öffnen
-  let analyticsLoaded = false;
 
   const gate = document.createElement('div');
   gate.id = 'gate';
@@ -1759,27 +1758,59 @@
     if (!gate.hidden && !gate.contains(e.target)) e.stopPropagation();
   }, true);
 
-  function applyConsent() {
-    if (!consent || !consent.statistik || !SITE.analytics || analyticsLoaded) return;
-    analyticsLoaded = true;
-    const el = document.createElement('script');
-    el.src = SITE.analytics.src;
-    el.defer = true;
-    Object.entries(SITE.analytics.attrs || {}).forEach(([k, v]) => el.setAttribute(k, v));
-    document.head.appendChild(el);
+  // ---------- Eigene Statistik ----------
+  // Zählt nur mit Zustimmung und nur auf der echten Website. Übertragen werden: Art der Seite, ob dieser
+  // Browser heute zum ersten Mal da ist, Gerätetyp und ungefähre Region. Gespeichert werden Tagessummen
+  // und bei angemeldeten Konten, an welchen Tagen sie da waren und wie viele Seiten sie aufgerufen haben.
+
+  const STATS_HOST = 'nostec.site';
+  const STATS_DAY_KEY = 'free-quiz:stat-day';
+  const timeZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } };
+  let statsReady = false; // Verbindung steht und Anmeldung ist geklärt
+  let statsQueue = [];    // Seitenaufrufe von vorher
+  let lastTracked = null;
+
+  function trackView() {
+    if (location.hostname !== STATS_HOST || age !== 'adult' || !consent || !consent.statistik) return;
+    if (location.hash === lastTracked) return; // dieselbe Seite nur neu gezeichnet
+    lastTracked = location.hash;
+    const page = FQ.statsPage(location.hash);
+    if (!page) return;
+    statsQueue.push(page);
+    flushStats();
+  }
+
+  function flushStats() {
+    if (!statsReady || !consent || !consent.statistik) return;
+    statsQueue.splice(0).forEach((page) => {
+      const now = new Date();
+      const today = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+      const firstToday = readStore(STATS_DAY_KEY) !== today;
+      if (firstToday) writeStore(STATS_DAY_KEY, today);
+      sb.rpc('track_view', {
+        page,
+        first_today: firstToday,
+        device: FQ.statsDevice(Math.min(screen.width, screen.height), window.matchMedia('(pointer: coarse)').matches),
+        region: FQ.statsRegion(timeZone()),
+      }).then(() => {}, () => {}); // Fehler sind egal, die Statistik darf nie stören
+    });
+  }
+
+  function startStats() {
+    statsReady = true;
+    flushStats();
   }
 
   function saveConsent(choice) {
-    const before = consent;
     consent = FQ.makeConsent(choice, CONSENT_CATEGORIES);
     writeStore(CONSENT_KEY, JSON.stringify(consent));
     bannerOpen = false;
-    // Ein schon geladenes Statistik-Skript lässt sich nur durch Neuladen entfernen
-    if (analyticsLoaded && before && before.statistik && !consent.statistik) {
-      location.reload();
-      return;
+    if (consent.statistik) trackView();
+    else {
+      statsQueue = [];
+      lastTracked = null;
+      try { localStorage.removeItem(STATS_DAY_KEY); } catch (e) { /* egal */ }
     }
-    applyConsent();
     updateGate();
   }
 
@@ -1844,8 +1875,8 @@
   }
 
   function renderBanner() {
-    // Gespeicherte Wahl gilt; beim ersten Mal ist Statistik vorausgewählt
-    const stat = consent ? consent.statistik : true;
+    // Gespeicherte Wahl gilt; beim ersten Mal ist Statistik nur in der Schweiz vorausgewählt
+    const stat = consent ? consent.statistik : FQ.statsPreselected(timeZone());
     gate.innerHTML = `
       <div class="cookie-card" role="dialog" aria-modal="true" aria-labelledby="cookieTitle">
         <h2 id="cookieTitle">Cookies &amp; Tracking</h2>
@@ -1874,8 +1905,9 @@
           </li>
           <li>
             <div><strong>Statistik</strong>
-              <span class="muted small">Anonyme Nutzungsmessung (Seitenaufrufe, Gerätetyp, ungefähre Region). Keine Profile von einzelnen Personen.
-                ${SITE.analytics ? `Tool: ${esc(SITE.analytics.name)}.` : 'Zurzeit ist noch kein Statistik-Tool aktiv.'}</span></div>
+              <span class="muted small">Wir zählen, welche Art von Seite aufgerufen wird, dazu Gerätetyp und ungefähre Region, als Summen pro Tag.
+                <strong>Wenn du angemeldet bist, sieht der Betreiber auch deinen Kontonamen</strong>, an welchen Tagen du da warst
+                und wie viele Seiten du aufgerufen hast, aber nicht welche. Die Zahlen liegen bei uns, nicht bei einem Werbe- oder Statistikdienst.</span></div>
             <label class="switch"><input type="checkbox" id="catStatistik" ${stat ? 'checked' : ''}><span></span><em class="sr-only">Statistik erlauben</em></label>
           </li>
         </ul>
@@ -1924,11 +1956,12 @@
         <ul>
           <li>deine Lernsets und deinen Lernfortschritt,</li>
           <li>deine Einstellungen (Hell/Dunkel, Abfragerichtung, Anzahl Karten pro Runde),</li>
-          <li>deine Antwort auf die Altersabfrage und deine Auswahl im Cookie-Banner.</li>
+          <li>deine Antwort auf die Altersabfrage und deine Auswahl im Cookie-Banner,</li>
+          <li>wenn du Statistik erlaubst: das Datum deines letzten Besuchs.</li>
         </ul>
-        <p>Diese Daten bleiben auf deinem Gerät. Free Quiz schickt sie nicht an uns oder an andere.
+        <p>Diese Daten bleiben auf deinem Gerät, ausser du meldest dich mit einem Konto an (siehe unten).
           Du kannst sie jederzeit löschen, indem du deine Sets löschst oder die Website-Daten in deinem Browser löschst.
-          Das ist technisch notwendig, damit Free Quiz funktioniert, und kann darum nicht abgewählt werden.</p>
+          Bis auf das Besuchsdatum ist das technisch notwendig, damit Free Quiz funktioniert, und kann darum nicht abgewählt werden.</p>
 
         <h2>3. Hosting</h2>
         <p>Die Website wird bei <strong>${esc(SITE.host)}</strong> gehostet. Beim Aufrufen der Seite verarbeitet der Hoster
@@ -1947,13 +1980,21 @@
 
         <h2>6. Cookies, Statistik und Tracking</h2>
         <p>Beim ersten Besuch fragt Free Quiz im Cookie-Banner nach deiner Auswahl. Weiterklicken gilt nicht als Zustimmung.
-          „Statistik“ ist dabei vorausgewählt, wird aber erst aktiv, wenn du deine Auswahl bestätigst.
+          Ist dein Gerät auf die Schweizer Zeitzone eingestellt, ist „Statistik“ vorausgewählt, sonst nicht. Aktiv wird sie erst,
+          wenn du deine Auswahl bestätigst.
           Mit „Alle ablehnen“ oder dem Schalter kannst du sie jederzeit abwählen.</p>
         <ul>
           <li><strong>Notwendig:</strong> siehe Abschnitt 2, immer aktiv.</li>
-          <li><strong>Statistik:</strong> ${SITE.analytics
-            ? `anonyme Nutzungsmessung mit ${esc(SITE.analytics.name)}${SITE.analytics.provider ? ` (${esc(SITE.analytics.provider)})` : ''}, nur wenn du sie erlaubst.`
-            : 'Zurzeit setzt Free Quiz kein Statistik-Tool ein. Falls sich das ändert, wird es hier genannt und nur mit deiner Erlaubnis geladen.'}</li>
+          <li><strong>Statistik:</strong> nur wenn du sie erlaubst. Wir zählen selbst, ohne fremden Statistikdienst. Übertragen werden
+            die Art der Seite (z. B. „Karteikarten“, nie der Titel oder Inhalt eines Sets), der Gerätetyp, die ungefähre Region
+            anhand der Zeitzone und ob dein Browser heute zum ersten Mal da ist. Dafür merkt sich dein Browser das Datum des letzten Besuchs.
+            Daraus speichern wir Summen pro Tag, die sich keiner Person zuordnen lassen, in unserer Datenbank bei
+            Supabase in Zürich. Bei der Übertragung erhält Supabase technisch deine IP-Adresse; in der Statistik steht sie nicht.</li>
+          <li><strong>Statistik mit Konto:</strong> Bist du angemeldet und hast Statistik erlaubt, speichern wir zusätzlich zu deinem Konto,
+            an welchen Tagen du Free Quiz genutzt hast und wie viele Seiten du an dem Tag aufgerufen hast. Der Betreiber sieht das
+            zusammen mit deinem Kontonamen, um zu verstehen, wie regelmässig Free Quiz genutzt wird. Welche Seiten oder Sets du geöffnet
+            hast, wird dabei nicht gespeichert. Diese Angaben löschen wir nach 90 Tagen oder sofort, wenn du dein Konto löschst.
+            Wählst du Statistik ab, kommen keine neuen dazu; frühere löschen wir auf Anfrage auch vorher.</li>
         </ul>
         <p>Free Quiz verwendet kein Marketing-Tracking, keine Werbung, kein Session-Replay und gibt keine Daten an Werbenetzwerke weiter.
           Deine Auswahl kannst du jederzeit unten über <strong>„Cookie-Einstellungen“</strong> ändern.</p>
@@ -2124,6 +2165,8 @@
 
   function signedOut(message) {
     account = null;
+    statsAdmin = false;
+    if (onStatsPage()) location.hash = '#/';
     writeAccount();
     clearTimeout(syncTimer);
     updateAccountBtn();
@@ -2152,6 +2195,17 @@
   }
 
   // Nach erfolgreichem Anmelden: Sets von diesem Gerät mit denen im Konto zusammenführen
+  // Darf dieses Konto die Statistik sehen? Entscheidet die Datenbank, hier geht es nur um den Menüpunkt.
+  let statsAdmin = false;
+  const onStatsPage = () => location.hash.slice(1).split('/')[1] === 'statistik';
+  async function checkStatsAdmin() {
+    try {
+      const { data: yes } = await sb.rpc('is_stats_admin');
+      statsAdmin = yes === true;
+    } catch (e) { statsAdmin = false; }
+    if (onStatsPage()) route();
+  }
+
   async function finishLogin(user, how) {
     account = { user: { id: user.id, email: user.email, name: userName(user) }, rev: 0, dirty: false };
     try {
@@ -2161,6 +2215,7 @@
       throw e;
     }
     await pushNow();
+    checkStatsAdmin();
     updateAccountBtn();
     setSyncState(syncState);
     rerenderIfSafe();
@@ -2452,6 +2507,7 @@
       <p class="am-sync muted small" id="syncState">${syncText()}</p>
       <div class="am-group">
         <button type="button" role="menuitem" data-act="theme"></button>
+        ${statsAdmin ? `<a role="menuitem" href="#/statistik" data-act="stats"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>Statistik</a>` : ''}
       </div>
       <div class="am-group">
         <button type="button" role="menuitem" data-act="logout">Abmelden</button>
@@ -2485,6 +2541,7 @@
     document.addEventListener('keydown', onEsc, true);
     themeItem.onclick = () => { toggleTheme(); drawThemeItem(); };
     menu.querySelector('[data-act="privacy"]').onclick = closeMenu;
+    if (statsAdmin) menu.querySelector('[data-act="stats"]').onclick = closeMenu;
     menu.querySelector('[data-act="cookies"]').onclick = () => { closeMenu(); document.getElementById('cookieBtn').click(); };
     menu.querySelector('[data-act="logout"]').onclick = () => { closeMenu(); logout(); };
     menu.querySelector('[data-act="delete"]').onclick = () => { closeMenu(); openDeleteAccountDialog(); };
@@ -2536,6 +2593,9 @@
     }
 
     const { data: { session } } = await sb.auth.getSession();
+    startStats();
+    if (session) checkStatsAdmin();
+    else if (onStatsPage()) route();
     if (!session) {
       if (account) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
       return;
@@ -2562,6 +2622,117 @@
     }
   }
 
+  // ---------- Statistik-Seite ----------
+
+  let statsDays = 30;
+  const STATS_LABELS = {
+    page: { home: 'Startseite', new: 'Neues Set', set: 'Set-Übersicht', edit: 'Set bearbeiten', cards: 'Karteikarten', learn: 'Lernen', choice: 'Multiple Choice', privacy: 'Datenschutz' },
+    device: { mobile: 'Handy', tablet: 'Tablet', desktop: 'Computer' },
+    region: { CH: 'Schweiz', DE: 'Deutschland', AT: 'Österreich', LI: 'Liechtenstein', europe: 'Übriges Europa', other: 'Rest der Welt' },
+  };
+
+  async function renderStats() {
+    document.title = 'Statistik · Free Quiz';
+    const head = '<a class="back" href="#/">‹ Alle Sets</a><h1>Statistik</h1>';
+    if (!statsAdmin) {
+      app.innerHTML = `${head}<p class="muted">${account && !statsReady ? 'Wird geladen …' : 'Diese Seite ist nur für den Betreiber von Free Quiz. Melde dich mit dem richtigen Konto an.'}</p>`;
+      return;
+    }
+    app.innerHTML = `${head}
+      <div class="seg stats-range" role="group" aria-label="Zeitraum">
+        ${[7, 30, 90].map((d) => `<button type="button" data-days="${d}" aria-pressed="${d === statsDays}">${d} Tage</button>`).join('')}
+      </div>
+      <div id="statsBody" aria-live="polite"><p class="muted">Wird geladen …</p></div>`;
+    const body = $('#statsBody');
+    const load = async () => {
+      const wanted = statsDays;
+      const { data: st, error } = await sb.rpc('get_stats', { days: wanted });
+      if (!body.isConnected || wanted !== statsDays) return; // inzwischen weitergeklickt
+      if (error) body.innerHTML = '<p class="muted">Die Zahlen konnten nicht geladen werden. Versuch es später nochmal.</p>';
+      else drawStats(body, st);
+    };
+    app.querySelectorAll('[data-days]').forEach((b) => {
+      b.onclick = () => {
+        statsDays = Number(b.dataset.days);
+        app.querySelectorAll('[data-days]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+        load();
+      };
+    });
+    load();
+  }
+
+  function drawStats(body, st) {
+    const num = (n) => Number(n).toLocaleString('de-CH');
+    const date = (iso, opts) => new Date(`${iso}T12:00:00`).toLocaleDateString('de-CH', opts);
+    const short = (iso) => date(iso, { day: 'numeric', month: 'short' });
+    const { days } = st;
+    const sum = (key) => days.reduce((a, d) => a + d[key], 0);
+    const max = FQ.niceMax(Math.max(...days.map((d) => d.visits)));
+    const ticks = max > 1 && max % 2 === 0 ? [max, max / 2, 0] : [max, 0];
+    const marks = [0, Math.floor((days.length - 1) / 2), days.length - 1];
+    const bars = (metric) => {
+      const rows = Object.entries(st.groups[metric] || {}).sort((a, b) => b[1] - a[1]);
+      const top = rows.length ? rows[0][1] : 1;
+      return rows.length ? `<ul class="hbars">${rows.map(([k, n]) => `
+        <li><span class="hb-name">${esc(STATS_LABELS[metric][k] || k)}</span>
+          <span class="hb-track"><span class="hb-fill" style="width:${(n / top) * 100}%"></span></span>
+          <span class="hb-num">${num(n)}</span></li>`).join('')}</ul>` : '<p class="muted small">Noch keine Daten.</p>';
+    };
+    body.innerHTML = `
+      <div class="stats">
+        <div><span class="num">${num(days[days.length - 1].visits)}</span>Besucher heute</div>
+        <div><span class="num">${num(sum('visits'))}</span>Besuche in ${days.length} Tagen</div>
+        <div><span class="num">${num(sum('views'))}</span>Seitenaufrufe</div>
+      </div>
+      <section class="stat-box">
+        <h2>Besucher pro Tag</h2>
+        <div class="vchart">
+          <div class="vc-axis" aria-hidden="true">${ticks.map((t) => `<span style="bottom:${(t / max) * 100}%">${num(t)}</span>`).join('')}</div>
+          <div class="vc-plot">
+            ${ticks.map((t) => `<i class="vc-line" style="bottom:${(t / max) * 100}%"></i>`).join('')}
+            <div class="vc-cols">${days.map((d, i) => `<div class="vc-slot" data-i="${i}"><span style="height:${(d.visits / max) * 100}%"></span></div>`).join('')}</div>
+            <div class="vc-tip" hidden></div>
+          </div>
+          <div class="vc-dates" aria-hidden="true">${marks.map((i) => `<span>${short(days[i].day)}</span>`).join('')}</div>
+        </div>
+        <details class="stat-table"><summary>Als Tabelle anzeigen</summary>
+          <table><thead><tr><th>Tag</th><th>Besucher</th><th>Aufrufe</th></tr></thead>
+          <tbody>${[...days].reverse().map((d) => `<tr><td>${date(d.day, { day: '2-digit', month: '2-digit', year: 'numeric' })}</td><td>${num(d.visits)}</td><td>${num(d.views)}</td></tr>`).join('')}</tbody></table>
+        </details>
+      </section>
+      <div class="stat-grid">
+        <section class="stat-box"><h2>Seiten</h2>${bars('page')}</section>
+        <section class="stat-box"><h2>Geräte</h2>${bars('device')}</section>
+        <section class="stat-box"><h2>Region</h2>${bars('region')}</section>
+      </div>
+      <section class="stat-box">
+        <h2>Angemeldete Konten</h2>
+        ${(st.accounts || []).length ? `<div class="stat-table accounts"><table>
+          <thead><tr><th>Name</th><th>Tage</th><th>Aufrufe</th><th>Zuletzt</th></tr></thead>
+          <tbody>${st.accounts.map((a) => `<tr><td>${esc(a.name)}</td><td>${num(a.days)}</td><td>${num(a.views)}</td><td>${a.last === days[days.length - 1].day ? 'heute' : short(a.last)}</td></tr>`).join('')}</tbody></table></div>`
+          : '<p class="muted small">In diesem Zeitraum war noch kein angemeldetes Konto da.</p>'}
+      </section>
+      <p class="muted small">Gezählt wird nur, wer „Statistik“ erlaubt hat. Ein Besucher ist ein Browser pro Tag: Wer an drei Tagen kommt, zählt als drei Besuche.
+        Deine eigenen Besuche mit diesem Konto zählen nicht mit.</p>`;
+
+    const cols = body.querySelector('.vc-cols');
+    const tip = body.querySelector('.vc-tip');
+    const show = (e) => {
+      const slot = e.target.closest('.vc-slot');
+      cols.querySelectorAll('.on').forEach((x) => x.classList.remove('on'));
+      tip.hidden = !slot;
+      if (!slot) return;
+      slot.classList.add('on');
+      const d = days[Number(slot.dataset.i)];
+      tip.innerHTML = `<strong>${date(d.day, { weekday: 'short', day: 'numeric', month: 'long' })}</strong><span>${plural(d.visits, 'Besucher', 'Besucher')}</span><span>${plural(d.views, 'Aufruf', 'Aufrufe')}</span>`;
+      const x = slot.offsetLeft + slot.offsetWidth / 2;
+      tip.style.left = `${Math.min(Math.max(x, tip.offsetWidth / 2), cols.offsetWidth - tip.offsetWidth / 2)}px`;
+    };
+    cols.addEventListener('pointerover', show);
+    cols.addEventListener('pointerdown', show);
+    cols.addEventListener('pointerleave', () => { tip.hidden = true; cols.querySelectorAll('.on').forEach((x) => x.classList.remove('on')); });
+  }
+
   // ---------- Hell / Dunkel ----------
 
   function updateThemeButton() {
@@ -2583,7 +2754,6 @@
   // ---------- Start ----------
 
   window.addEventListener('hashchange', route);
-  applyConsent();
   route();
   initAccount();
 })();
