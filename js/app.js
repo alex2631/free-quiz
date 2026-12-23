@@ -1971,7 +1971,15 @@
           E-Mail-Adresse und für „Passwort vergessen“ verschickt Supabase E-Mails an dich.
           Nach dem Anmelden liegt ein Anmelde-Schlüssel in deinem Browser. Beim Laden der Anmeldung wird die Programmbibliothek
           von Supabase über jsDelivr geladen (siehe Abschnitt 4). Du kannst dein Konto jederzeit im Konto-Menü löschen;
-          dabei werden alle Daten im Konto endgültig entfernt.</p>` : ''}
+          dabei werden alle Daten im Konto endgültig entfernt.</p>
+        <p><strong>Login-Protokolle:</strong> Damit wir Missbrauch erkennen können, wird protokolliert, wann sich ein Konto registriert,
+          an- oder abmeldet oder sein Passwort ändert, zusammen mit der E-Mail-Adresse und je nach Vorgang der IP-Adresse.
+          Diese Einträge werden nach 30 Tagen automatisch gelöscht, auch wenn du dein Konto vorher löschst.
+          Solange du angemeldet bist, speichert Supabase ausserdem die IP-Adresse und den Browser dieser Anmeldung.
+          Wir nutzen diese Angaben nur für die Sicherheit, nicht für Statistik.</p>
+        ${BACKEND.captchaKey ? `<p><strong>Bot-Schutz:</strong> Beim Anmelden, Registrieren, bei „Passwort vergessen“ und beim Löschen des Kontos prüft
+          <strong>Cloudflare Turnstile</strong> (Cloudflare, Inc., USA), ob ein Mensch das Formular ausfüllt. Dabei erhält Cloudflare
+          technische Angaben wie deine IP-Adresse und Angaben zu deinem Browser. Turnstile wird erst geladen, wenn du eines dieser Fenster öffnest.</p>` : ''}` : ''}
 
         <h2>${apiAvailable ? 9 : 8}. Deine Rechte</h2>
         <p>Nach dem Schweizer Datenschutzgesetz (DSG) kannst du Auskunft über deine Daten verlangen und ihre Berichtigung
@@ -1989,6 +1997,9 @@
     url: 'https://tffskrgrfpaukykjwmfh.supabase.co',
     key: 'sb_publishable_jvTN-d2eg53kRwmiJLqfGA_YYNoF0ka',
     lib: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm',
+    // Bot-Schutz (Cloudflare Turnstile): öffentlicher „Site Key“. Leer = aus.
+    // Reihenfolge: zuerst hier eintragen und veröffentlichen, dann in Supabase einschalten.
+    captchaKey: '0x4AAAAAAG-d7bQbjNgjCYkq',
   };
 
   const ACCOUNT_KEY = 'free-quiz:account';
@@ -2010,6 +2021,8 @@
   // Fehlermeldungen von Supabase auf Deutsch
   function authMessage(err) {
     const m = String((err && (err.code || err.message)) || '').toLowerCase();
+    if (m.includes('captcha_load')) return 'Der Bot-Schutz konnte nicht geladen werden. Prüfe deine Verbindung oder deinen Werbeblocker.';
+    if (m.includes('captcha')) return 'Bitte bestätige zuerst, dass du kein Roboter bist, und versuch es nochmal.';
     if (m.includes('invalid_credentials') || m.includes('invalid login')) return 'E-Mail oder Passwort stimmt nicht.';
     if (m.includes('email_not_confirmed') || m.includes('not confirmed')) return 'Bitte bestätige zuerst deine E-Mail-Adresse. Schau in dein Postfach (auch im Spam).';
     if (m.includes('user_already_exists') || m.includes('already registered')) return 'Mit dieser E-Mail gibt es schon ein Konto. Melde dich an.';
@@ -2153,15 +2166,68 @@
     toast(`${what}: ${account.user.name}. ${plural(data.sets.length, 'Set', 'Sets')} im Konto.`);
   }
 
+  // Bot-Schutz in ein Formular einbauen. Gibt eine Funktion zurück, die auf die Bestätigung wartet,
+  // und „reset“, weil jede Bestätigung nur einmal gilt. Ohne captchaKey passiert nichts.
+  let turnstileLoading = null;
+  function loadTurnstile() {
+    if (!turnstileLoading) {
+      turnstileLoading = new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        el.onload = () => resolve(window.turnstile);
+        el.onerror = () => { turnstileLoading = null; el.remove(); reject(new Error('captcha_load')); };
+        document.head.appendChild(el);
+      });
+    }
+    return turnstileLoading;
+  }
+
+  function mountCaptcha(form) {
+    if (!BACKEND.captchaKey) return { token: async () => undefined, reset() {}, remove() {} };
+    const box = document.createElement('div');
+    box.className = 'captcha';
+    form.querySelector('.form-error').before(box);
+    let token = '';
+    let failed = false;
+    let widget = null;
+    let removed = false;
+    const mount = () => loadTurnstile().then((ts) => {
+      if (removed || widget !== null) return;
+      failed = false;
+      widget = ts.render(box, {
+        sitekey: BACKEND.captchaKey,
+        language: 'de',
+        size: 'flexible',
+        theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+        callback: (t) => { token = t; failed = false; },
+        'expired-callback': () => { token = ''; },
+        'error-callback': () => { token = ''; failed = true; return true; },
+      });
+    }).catch(() => { failed = true; });
+    mount();
+    return {
+      async token() {
+        if (failed && widget === null) await mount(); // beim Laden offline gewesen: nochmal versuchen
+        for (let i = 0; i < 50 && !token && !failed; i++) await new Promise((r) => setTimeout(r, 200));
+        if (!token) throw new Error(failed ? 'captcha_load' : 'captcha_missing');
+        return token;
+      },
+      reset() { token = ''; failed = false; if (widget !== null) window.turnstile.reset(widget); },
+      remove() { removed = true; if (widget !== null) window.turnstile.remove(widget); },
+    };
+  }
+
   // Kleines Fenster mit Formular (Anmelden, neues Passwort, Konto löschen)
-  function formModal(html, onSubmit) {
+  function formModal(html, onSubmit, withCaptcha = false) {
     const back = document.createElement('div');
     back.className = 'modal-backdrop';
     back.innerHTML = html;
     const form = back.querySelector('form');
     const errorEl = form.querySelector('.form-error');
+    const captcha = withCaptcha ? mountCaptcha(form) : null;
     const previousFocus = document.activeElement;
     const close = () => {
+      if (captcha) captcha.remove();
       back.classList.add('closing');
       setTimeout(() => back.remove(), reducedMotion() ? 0 : 180);
       if (previousFocus && previousFocus.focus) previousFocus.focus();
@@ -2187,9 +2253,10 @@
       showError('');
       btn.disabled = true;
       try {
-        await onSubmit(form, close, showError);
+        await onSubmit(form, close, captcha && captcha.token);
       } catch (err) {
         showError(authMessage(err));
+        if (captcha) captcha.reset();
       } finally {
         btn.disabled = false;
       }
@@ -2229,13 +2296,13 @@
           <p class="auth-done-text"></p>
           <button class="btn wide" type="button" data-close>Schliessen</button>
         </div>
-      </form>`, async (f) => {
+      </form>`, async (f, _close, getCaptcha) => {
       const email = f.email.value.trim();
       const password = f.password.value;
       if (!email || !f.email.checkValidity()) throw new Error('Bitte eine gültige E-Mail-Adresse eingeben.');
 
       if (mode === 'reset') {
-        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl(), captchaToken: await getCaptcha() });
         if (error) throw error;
         return done(`Falls es ein Konto mit ${email} gibt, haben wir dir einen Link geschickt. Öffne ihn auf diesem Gerät, um ein neues Passwort zu setzen.`);
       }
@@ -2245,7 +2312,7 @@
       if (mode === 'register') {
         const { data: res, error } = await sb.auth.signUp({
           email, password,
-          options: { data: { name: f.name.value.trim().slice(0, 40) || email.split('@')[0] }, emailRedirectTo: appUrl() },
+          options: { data: { name: f.name.value.trim().slice(0, 40) || email.split('@')[0] }, emailRedirectTo: appUrl(), captchaToken: await getCaptcha() },
         });
         if (error) throw error;
         // Gibt es die E-Mail schon, meldet Supabase aus Sicherheitsgründen keinen Fehler,
@@ -2260,11 +2327,11 @@
         return close();
       }
 
-      const { data: res, error } = await sb.auth.signInWithPassword({ email, password });
+      const { data: res, error } = await sb.auth.signInWithPassword({ email, password, options: { captchaToken: await getCaptcha() } });
       if (error) throw error;
       await finishLogin(res.user, 'login');
       close();
-    });
+    }, true);
 
     const done = (text) => {
       form.querySelector('.auth-body').hidden = true;
@@ -2332,17 +2399,19 @@
           <button class="btn" type="button" data-close>Abbrechen</button>
           <button class="btn danger-solid" type="submit">Endgültig löschen</button>
         </div>
-      </form>`, async (f, close) => {
+      </form>`, async (f, close, getCaptcha) => {
       if (!f.password.value) throw new Error('Bitte dein Passwort eingeben.');
       // Passwort prüfen, indem wir uns damit nochmal anmelden
-      const check = await sb.auth.signInWithPassword({ email: account.user.email, password: f.password.value });
-      if (check.error) throw new Error('Das Passwort stimmt nicht.');
+      const check = await sb.auth.signInWithPassword({
+        email: account.user.email, password: f.password.value, options: { captchaToken: await getCaptcha() },
+      });
+      if (check.error) throw check.error.code === 'invalid_credentials' ? new Error('Das Passwort stimmt nicht.') : check.error;
       const { error } = await sb.rpc('delete_my_account');
       if (error) throw error;
       await sb.auth.signOut({ scope: 'local' });
       close();
       signedOut('Dein Konto wurde gelöscht.');
-    }).form.password.focus();
+    }, true).form.password.focus();
   }
 
   async function logout() {

@@ -64,6 +64,8 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 | `index.html` | Grundgerüst der Seite |
 | `css/style.css` | Gestaltung (mit Dark Mode) |
 | `fonts/` | Schriftart Outfit (freie Lizenz, `OFL.txt`) |
+| `js/theme.js` | setzt Hell/Dunkel vor dem Zeichnen der Seite |
+| `netlify.toml` | Hosting: Weiterleitung und Sicherheits-Header (erlaubte Adressen) |
 | `js/logic.js` | Lernlogik ohne Oberfläche: Antworten prüfen, Wiederholung, Import |
 | `js/storage.js` | Speichern im Browser |
 | `js/app.js` | Oberfläche und Seiten |
@@ -96,3 +98,11 @@ Datenbank (Tabelle `public.user_data`, eine Zeile pro Konto):
 
 Einstellungen im Supabase-Dashboard (Authentication → URL Configuration):
 *Site URL* = Adresse der App, *Redirect URLs* = alle Adressen, unter denen die App läuft (auch `http://localhost:5173/**` zum Testen).
+
+Sicherheit:
+
+- Login-Protokolle stehen in `auth.audit_log_entries`; ein täglicher `pg_cron`-Job (`purge-auth-audit-log`) löscht Einträge nach 30 Tagen
+- Bot-Schutz mit Cloudflare Turnstile (Widget «Free Quiz», erlaubt für nostec.site und localhost); aus, wenn `captchaKey` in `BACKEND` leer ist.
+  Einschalten: Site Key in `js/app.js` eintragen und veröffentlichen, **danach** im Supabase-Dashboard unter
+  Authentication → Attack Protection den Secret Key eintragen. Der Secret Key gehört nie in dieses Projekt.
+- Neue externe Dienste müssen in `netlify.toml` in der Content-Security-Policy erlaubt werden

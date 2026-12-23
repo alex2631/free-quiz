@@ -9,3 +9,15 @@
   to = "https://nostec.site/:splat"
   status = 301
   force = true
+
+# Sicherheits-Header für alle Dateien.
+# Content-Security-Policy: nur diese Adressen darf die Seite laden. Kommt ein neuer Dienst dazu
+# (z. B. ein Statistik-Tool), muss seine Adresse hier bei script-src und connect-src ergänzt werden.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/ https://cdn.jsdelivr.net/npm/iceberg-js@0.8.1/ https://cdn.jsdelivr.net/npm/tslib@2.8.1/ https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/ https://challenges.cloudflare.com; worker-src 'self' blob: https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/; connect-src 'self' https://tffskrgrfpaukykjwmfh.supabase.co; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=()"
