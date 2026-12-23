@@ -825,6 +825,18 @@ mark.todo { background: color-mix(in srgb, var(--learn) 30%, transparent); color
 }
 .auth-done p { margin: 0 0 1.2rem; }
 
+/* ---------- Teilen per Link ---------- */
+
+.share-modal { position: relative; width: min(440px, 100%); }
+.share-modal .share-body { margin: 0.4rem 0 1rem; }
+.share-modal .share-link { width: 100%; padding: 0.7rem 0.9rem; margin-bottom: 0.5rem; }
+.share-modal .btn.wide { width: 100%; }
+.share-more { display: flex; gap: 0.6rem; margin: 0.6rem 0; }
+.share-more .btn { flex: 1; }
+.share-more:empty { margin: 0.4rem 0; }
+.shared-login { max-width: 34rem; margin: 2rem 0; }
+.shared-login .row-actions, .set-hero > .row-actions { margin-top: 1.2rem; }
+
 /* ---------- Statistik-Seite ---------- */
 
 .stat-box { background: var(--tile); border-radius: 12px; padding: 1.2rem 1.3rem; margin-top: 1rem; }

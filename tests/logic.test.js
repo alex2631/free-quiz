@@ -421,3 +421,11 @@ test('durationText und shareText', () => {
   assert.equal(FQ.shareText(1, 500), '< 1 %');
   assert.equal(FQ.shareText(0, 0), '0 %');
 });
+
+test('sameContent erkennt Änderungen an der geteilten Kopie', () => {
+  const a = { title: 'A', cards: [{ term: 'x', definition: 'y' }] };
+  assert.equal(FQ.sameContent(a, { title: 'A', cards: [{ definition: 'y', term: 'x' }] }), true);
+  assert.equal(FQ.sameContent(a, { title: 'B', cards: a.cards }), false);
+  assert.equal(FQ.sameContent(a, { title: 'A', cards: [] }), false);
+  assert.equal(FQ.sameContent(a, { title: 'A', cards: [{ term: 'x', definition: 'z' }] }), false);
+});

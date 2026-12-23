@@ -42,6 +42,8 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 - **Ein gemeinsamer Fortschritt** für Karteikarten, Lernen und Multiple Choice: jede Karte ist
   **Neu**, **Am Lernen** oder **Gekonnt**, egal in welchem Modus man übt; die Set-Übersicht zeigt die Karten danach gruppiert
 - **Set teilen**: Knopf „Teilen“ auf der Set-Seite, verschickt nur Begriffe und Definitionen, ohne Fortschritt
+  - **per Link** (`#/s/<Link>`): Teilen und Öffnen nur mit Konto; der Link zeigt eine Kopie, die man aktualisieren oder beenden kann
+  - **als Datei**, auch ohne Konto:
   - am Handy über das Teilen-Menü (WhatsApp, Mail, …), am PC als Datei
   - die andere Person lädt die Datei auf der Startseite mit „Datei laden“
 - **Beispiel-Set** mit 30 Englisch-Vokabeln zum Ausprobieren
@@ -108,6 +110,12 @@ Sicherheit:
   Einschalten: Site Key in `js/app.js` eintragen und veröffentlichen, **danach** im Supabase-Dashboard unter
   Authentication → Attack Protection den Secret Key eintragen. Der Secret Key gehört nie in dieses Projekt.
 - Neue externe Dienste müssen in `_headers` in der Content-Security-Policy erlaubt werden
+
+Teilen per Link:
+
+- Kopien liegen in `private.shared_sets` (höchstens 100 pro Konto, 2000 Karten und 500 KB pro Set), gelöscht mit dem Konto
+- Funktionen `share_set`, `my_share`, `stop_share`, `open_share`, alle nur für angemeldete Konten
+- Einen gemeldeten Link sperren: `delete from private.shared_sets where id = '...';`
 
 Eigene Statistik:
 

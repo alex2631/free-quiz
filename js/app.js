@@ -9,6 +9,7 @@
  *   #/learn/ID    Lernmodus
  *   #/choice/ID   Multiple Choice
  *   #/datenschutz Datenschutzerklärung
+ *   #/s/<Link>    geteiltes Set ansehen und übernehmen (nur angemeldet)
  *   #/statistik   Besucherzahlen (nur für berechtigte Konten), #/statistik/<Konto-ID> Profil
  */
 (function () {
@@ -182,13 +183,14 @@
   async function deleteSet(set, tileEl) {
     const ok = await confirmDialog({
       title: `„${set.title}“ löschen?`,
-      text: `${set.cards.length === 1 ? 'Die Karte' : `Alle ${set.cards.length} Karten`} und der Lernfortschritt gehen verloren. Das kann nicht rückgängig gemacht werden.`,
+      text: `${set.cards.length === 1 ? 'Die Karte' : `Alle ${set.cards.length} Karten`} und der Lernfortschritt gehen verloren. Das kann nicht rückgängig gemacht werden.${account ? ' Hast du das Set per Link geteilt, funktioniert der Link danach nicht mehr.' : ''}`,
       confirmLabel: 'Löschen',
       danger: true,
     });
     if (!ok) return false;
     data.sets = data.sets.filter((s) => s !== set);
     save();
+    if (account && sb) sb.rpc('stop_share', { set_id: set.id }).then(() => {}, () => {}); // Link zum gelöschten Set beenden
     if (tileEl && !reducedMotion()) {
       tileEl.classList.add('removing');
       await new Promise((r) => setTimeout(r, 320));
@@ -212,6 +214,7 @@
     else if (view === 'cards') renderFlashcards(set);
     else if (view === 'learn') renderLearn(set);
     else if (view === 'choice') renderChoice(set);
+    else if (view === 's') renderShared(id || '');
     else if (view === 'datenschutz') renderPrivacy();
     else if (view === 'statistik') renderStats(id);
     else renderHome();
@@ -361,7 +364,7 @@
           : `Deine Sets werden nur in diesem Browser gespeichert. Lade ab und zu eine Sicherung herunter.
           Damit kannst du sie auch auf ein anderes Gerät übertragen.${apiAvailable ? ' Oder melde dich an, dann sind sie überall da.' : ''}`}</p>
         <p class="muted">Hat dir jemand ein Set geschickt? Lade die Datei mit „Datei laden“.
-          Ein Set verschickst du auf seiner Seite mit „Teilen“.</p>
+          Ein Set verschickst du auf seiner Seite mit „Teilen“, per Link oder als Datei.</p>
         <div class="row-actions">
           <button class="btn" id="exportBtn" type="button" ${sets.length ? '' : 'disabled'}>Sicherung herunterladen</button>
           <label class="btn">Datei laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
@@ -415,9 +418,170 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  // Ein Set ohne Lernfortschritt verschicken. Am Handy über das Teilen-Menü,
-  // sonst als Datei zum Herunterladen.
-  async function shareSet(set) {
+  // Fenster „Teilen“: per Link (nur mit Konto) oder als Datei
+  function openShareDialog(set) {
+    const mine = FQ.shareSetData(set).sets[0];
+    let link = '';      // Kennung des Links, leer = noch nicht geteilt
+    let stale = false;  // geteilte Kopie ist älter als das Set
+    const url = () => `${appUrl()}#/s/${link}`;
+    const { back, form, close } = formModal(`
+      <form class="modal share-modal" role="dialog" aria-modal="true" aria-labelledby="shareTitle" novalidate>
+        <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
+        <h2 id="shareTitle">Set teilen</h2>
+        <div class="share-body"><p class="muted">Wird geladen …</p></div>
+        <p class="form-error" role="alert" hidden></p>
+        <button class="btn primary wide" type="submit" hidden></button>
+        <div class="share-more"></div>
+        <button class="link-btn" type="button" data-file>Stattdessen als Datei verschicken</button>
+      </form>`, async () => {
+      if (!account) { close(); return openAuthDialog('login'); }
+      if (!link || stale) {
+        const isNew = !link;
+        const { data: id, error } = await sb.rpc('share_set', { set_id: set.id, title: mine.title, cards: mine.cards });
+        if (error) throw shareError(error);
+        link = id;
+        stale = false;
+        draw();
+        return toast(isNew ? 'Link erstellt.' : 'Link aktualisiert.');
+      }
+      try {
+        await navigator.clipboard.writeText(url());
+        toast('Link kopiert.');
+      } catch (e) {
+        form.querySelector('.share-link').select();
+        throw new Error('Kopieren hat nicht geklappt. Der Link ist markiert, kopiere ihn von Hand.');
+      }
+    });
+    const body = form.querySelector('.share-body');
+    const main = form.querySelector('[type="submit"]');
+    const more = form.querySelector('.share-more');
+    form.querySelector('[data-file]').onclick = () => { close(); shareFile(set); };
+
+    function draw() {
+      main.hidden = false;
+      more.innerHTML = '';
+      if (!account) {
+        body.innerHTML = '<p class="muted">Mit einem Link kann deine Klasse das Set direkt öffnen. Dafür brauchst du ein Konto, und wer den Link öffnet auch.</p>';
+        main.textContent = 'Anmelden oder registrieren';
+        return;
+      }
+      if (!link) {
+        body.innerHTML = `<p class="muted">Wer den Link hat und angemeldet ist, sieht Titel und Karten und kann das Set übernehmen.
+          Dein Fortschritt und dein Name werden nicht geteilt.</p>`;
+        main.textContent = 'Link erstellen';
+        return;
+      }
+      body.innerHTML = `<input class="share-link" readonly aria-label="Link zum Set" value="${esc(url())}">
+        <p class="muted small">${stale ? 'Du hast das Set seit dem Teilen geändert. Der Link zeigt noch die alte Fassung.' : 'Wer den Link öffnet, muss angemeldet sein.'}</p>`;
+      body.querySelector('.share-link').onfocus = (e) => e.target.select();
+      main.textContent = stale ? 'Link aktualisieren' : 'Link kopieren';
+      more.innerHTML = `${navigator.share && !stale ? '<button class="btn" type="button" data-send>Senden …</button>' : ''}
+        <button class="btn danger" type="button" data-stop>Teilen beenden</button>`;
+      const send = more.querySelector('[data-send]');
+      if (send) send.onclick = () => navigator.share({ title: set.title, text: `Lernset „${set.title}“ für Free Quiz`, url: url() }).catch(() => {});
+      more.querySelector('[data-stop]').onclick = async (e) => {
+        e.target.disabled = true;
+        const { error } = await sb.rpc('stop_share', { set_id: set.id });
+        if (error) { e.target.disabled = false; return toast('Das hat nicht geklappt. Prüfe deine Verbindung.', true); }
+        link = '';
+        stale = false;
+        draw();
+        toast('Der Link funktioniert nicht mehr.');
+      };
+    }
+
+    if (!account) return draw();
+    (async () => {
+      try {
+        if (!sb) throw new Error('offline');
+        const { data: have, error } = await sb.rpc('my_share', { set_id: set.id });
+        if (error) throw error;
+        if (have) { link = have.id; stale = !FQ.sameContent(have, mine); }
+        if (back.isConnected) draw();
+      } catch (e) {
+        body.innerHTML = '<p class="muted">Keine Verbindung zum Server. Als Datei kannst du das Set trotzdem verschicken.</p>';
+      }
+    })();
+  }
+
+  function shareError(error) {
+    const m = String(error.message || '');
+    if (m.includes('share_too_big')) return new Error('Dieses Set ist zu gross für einen Link. Verschick es als Datei.');
+    if (m.includes('share_limit')) return new Error('Du hast schon 100 Sets geteilt. Beende zuerst das Teilen bei einem anderen Set.');
+    return error;
+  }
+
+  // Seite hinter einem geteilten Link
+  const SHARE_KEY = 'free-quiz:open-share'; // geöffneter Link, bis man angemeldet ist
+  let backendFailed = false;
+  async function renderShared(link) {
+    document.title = 'Geteiltes Set · Free Quiz';
+    const page = (html) => { app.innerHTML = `<a class="back" href="#/">‹ Alle Sets</a>${html}`; };
+    if (!account) {
+      if (link) writeStore(SHARE_KEY, JSON.stringify({ link, at: Date.now() }));
+      page(`<div class="shared-login">
+        <h1>Jemand hat ein Lernset mit dir geteilt</h1>
+        <p class="muted">Melde dich an, um es zu öffnen. Noch kein Konto? Die Registrierung ist kostenlos.</p>
+        <div class="row-actions"><button class="btn primary" type="button" data-auth="login">Anmelden</button>
+          <button class="btn" type="button" data-auth="register">Registrieren</button></div></div>`);
+      app.querySelectorAll('[data-auth]').forEach((b) => { b.onclick = () => openAuthDialog(b.dataset.auth); });
+      return;
+    }
+    const failed = () => {
+      page('<h1>Geteiltes Set</h1><p class="muted">Das Set konnte nicht geladen werden. Prüfe deine Verbindung.</p><button class="btn" type="button" id="retryShare">Nochmal versuchen</button>');
+      $('#retryShare').onclick = () => (sb ? renderShared(link) : location.reload());
+    };
+    if (backendFailed) return failed();
+    page('<h1>Geteiltes Set</h1><p class="muted" id="sharedLoading">Wird geladen …</p>');
+    if (!statsReady) return; // Anmeldung wird noch geprüft, danach wird neu gezeichnet
+    const waiting = $('#sharedLoading');
+    let shared;
+    try {
+      const { data: found, error } = await sb.rpc('open_share', { link });
+      if (error) throw error;
+      shared = found;
+    } catch (e) {
+      if (waiting.isConnected) failed();
+      return;
+    }
+    if (!waiting.isConnected) return; // inzwischen weitergeklickt
+    try { localStorage.removeItem(SHARE_KEY); } catch (e) { /* egal */ }
+    if (!shared) return page('<h1>Diesen Link gibt es nicht mehr</h1><p class="muted">Das Teilen wurde beendet, oder der Link ist unvollständig. Frag die Person, die ihn dir geschickt hat.</p>');
+
+    const [copy] = FQ.sanitizeImport({ sets: [{ title: shared.title, cards: shared.cards }] });
+    const have = shared.own ? findSet(shared.own) : data.sets.find((s) => s.from === link);
+    document.title = `${copy.title} · Free Quiz`;
+    page(`<section class="set-hero">
+        <h1 class="set-title">${esc(copy.title)}</h1>
+        <p class="set-meta">${plural(copy.cards.length, 'Begriff', 'Begriffe')} · geteiltes Set</p>
+        ${have ? `<p class="muted">${shared.own ? 'Das ist dein eigenes Set. So sehen es andere.' : 'Du hast dieses Set schon übernommen.'}</p>` : ''}
+        <div class="row-actions">
+          ${have ? `<a class="btn primary" href="#/set/${esc(have.id)}">Mein Set öffnen</a>` : ''}
+          ${shared.own ? '' : `<button class="btn ${have ? '' : 'primary'}" type="button" id="takeShare">${have ? 'Nochmal hinzufügen' : 'Zu meinen Sets hinzufügen'}</button>`}
+        </div>
+      </section>
+      <ul class="card-list set-cards">${copy.cards.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span></li>`).join('')}</ul>`);
+    const take = $('#takeShare');
+    if (take) take.onclick = () => {
+      const set = { ...newSet(copy.title, copy.cards), from: link };
+      data.sets.push(set);
+      save();
+      location.hash = `#/set/${set.id}`;
+      toast(`„${set.title}“ ist jetzt bei deinen Sets.`);
+    };
+  }
+
+  // Nach dem Anmelden zum Link zurück, den man davor geöffnet hatte (z. B. nach der Bestätigung per E-Mail)
+  function resumeShare() {
+    let saved = null;
+    try { saved = JSON.parse(readStore(SHARE_KEY)); localStorage.removeItem(SHARE_KEY); } catch (e) { /* egal */ }
+    const view = location.hash.slice(1).split('/')[1] || '';
+    if (saved && typeof saved.link === 'string' && Date.now() - saved.at < 864e5 && view === '') location.hash = `#/s/${encodeURIComponent(saved.link)}`;
+  }
+
+  // Ein Set ohne Lernfortschritt als Datei verschicken. Am Handy über das Teilen-Menü,
+  // sonst zum Herunterladen.
+  async function shareFile(set) {
     const payload = FQ.shareSetData(set);
     const filename = `${FQ.fileSlug(set.title)}.free-quiz.json`;
     const text = JSON.stringify(payload, null, 2);
@@ -509,7 +673,7 @@
       if (await deleteSet(set)) location.hash = '#/';
     };
     const shareBtn = $('#shareBtn');
-    if (shareBtn) shareBtn.onclick = () => shareSet(set);
+    if (shareBtn) shareBtn.onclick = () => openShareDialog(set);
 
     const resetBtn = $('#resetBtn');
     if (resetBtn) resetBtn.onclick = async () => {
@@ -2000,7 +2164,12 @@
           gelesen und nicht hochgeladen.</p>
 
         <h2>5. Sets teilen</h2>
-        <p>Mit „Teilen“ erstellt Free Quiz eine Datei mit Begriffen und Definitionen, ohne deinen Fortschritt.
+        <p><strong>Per Link (nur mit Konto):</strong> Erstellst du einen Link, speichern wir eine Kopie mit Titel, Begriffen und Definitionen
+          in unserer Datenbank bei Supabase in Zürich, zusammen mit deinem Konto. Dein Fortschritt gehört nicht dazu. Alle, die den Link haben
+          und angemeldet sind, können die Kopie ansehen und übernehmen. Von wem sie stammt, zeigen wir ihnen nicht. Teile darum nichts Persönliches.
+          Mit „Teilen beenden“, mit dem Löschen des Sets oder deines Kontos löschen wir die Kopie. Wer das Set schon übernommen hat, behält es.
+          Öffnest du einen Link, bevor du angemeldet bist, merkt sich dein Browser ihn, damit du danach dort weitermachen kannst.</p>
+        <p><strong>Als Datei:</strong> Free Quiz erstellt eine Datei mit Begriffen und Definitionen, ohne deinen Fortschritt.
           Wohin du sie schickst (z. B. per Messenger oder E-Mail), entscheidest du; Free Quiz selbst sendet nichts.</p>
 
         <h2>6. Cookies, Statistik und Tracking</h2>
@@ -2133,7 +2302,7 @@
   // Nur Übersichtsseiten neu zeichnen, nie mitten in einer Lernrunde
   function rerenderIfSafe() {
     const view = location.hash.slice(1).split('/')[1] || '';
-    if (view === '' || view === 'set') route();
+    if (view === '' || view === 'set' || view === 's') route();
   }
 
   function setSyncState(state) {
@@ -2249,6 +2418,7 @@
     updateAccountBtn();
     setSyncState(syncState);
     rerenderIfSafe();
+    resumeShare();
     const what = { register: 'Konto erstellt', confirmed: 'E-Mail bestätigt, du bist angemeldet', login: 'Angemeldet' }[how];
     toast(`${what}: ${account.user.name}. ${plural(data.sets.length, 'Set', 'Sets')} im Konto.`);
   }
@@ -2598,6 +2768,8 @@
       lib = await import(BACKEND.lib);
     } catch (e) {
       // Offline: angemeldet bleiben, Änderungen werden später gespeichert
+      backendFailed = true;
+      rerenderIfSafe();
       if (account) setSyncState(account.dirty ? 'offline' : 'ok');
       return;
     }
@@ -2652,6 +2824,7 @@
     } catch (e) {
       updateAccountBtn();
       setSyncState('offline');
+      if (location.hash.startsWith('#/s/')) route(); // sonst bliebe dort „Wird geladen …“ stehen
     }
   }
 

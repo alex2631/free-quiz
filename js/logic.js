@@ -529,6 +529,12 @@
     };
   }
 
+  // Ist die geteilte Kopie noch gleich wie das Set?
+  function sameContent(a, b) {
+    return a.title === b.title && a.cards.length === b.cards.length
+      && a.cards.every((c, i) => c.term === b.cards[i].term && c.definition === b.cards[i].definition);
+  }
+
   // Dateiname aus dem Titel: "Englisch Unit 3!" -> "englisch-unit-3"
   function fileSlug(title) {
     const slug = String(title || '').toLowerCase()
@@ -582,7 +588,7 @@
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,
     flashRoundDone, flashAllKnown, flashNextRound,
-    mcOptions, mcSession, shareSetData, fileSlug, layoutPairs,
+    mcOptions, mcSession, shareSetData, sameContent, fileSlug, layoutPairs,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
