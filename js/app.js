@@ -27,6 +27,11 @@
   let apiAvailable = false; // läuft ein Backend unter /api? (siehe „Konto“)
   let account = null;       // angemeldetes Konto oder null
 
+  // Fokus-Rahmen nur zeigen, wenn jemand mit der Tab-Taste navigiert (siehe style.css)
+  const root = document.documentElement;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') root.classList.add('kbd'); }, true);
+  document.addEventListener('pointerdown', () => root.classList.remove('kbd'), true);
+
   // ---------- Hilfsfunktionen ----------
 
   const $ = (sel) => app.querySelector(sel);
@@ -1714,7 +1719,7 @@
   // in der Datenschutzerklärung deutlich als „noch eintragen“ markiert.
 
   const SITE = {
-    owner: 'Sebastian, 4056 Basel',        // verantwortliche Person, z. B. 'Vorname Nachname, Ort'
+    owner: 'Sebastian Schwerzer, 4056 Basel', // verantwortliche Person, z. B. 'Vorname Nachname, Ort'
     email: 'saffr0nko4la@outlook.de',        // Kontakt für Datenschutzfragen
     host: 'Netlify, Inc., San Francisco (USA)', // wo die Website liegt (bei Umzug anpassen)
     // Statistik-Tool, z. B. { name: 'Umami', provider: '…', src: 'https://…/script.js', attrs: { 'data-website-id': '…' } }
@@ -1811,8 +1816,8 @@
         <h2 id="ageTitle">Bist du 18 Jahre oder älter?</h2>
         <p class="muted">Free Quiz richtet sich an Personen ab 18 Jahren.</p>
         <div class="row-actions center gate-buttons">
-          <button class="btn" type="button" data-age="minor">Nein</button>
           <button class="btn" type="button" data-age="adult">Ja</button>
+          <button class="btn" type="button" data-age="minor">Nein</button>
         </div>
         <p class="small"><a href="#/datenschutz">Datenschutzerklärung</a></p>
       </div>`;
@@ -1837,15 +1842,27 @@
   }
 
   function renderBanner() {
-    // Gespeicherte Wahl gilt; beim ersten Mal ist Statistik nur in der Schweiz vorausgewählt (Opt-out)
-    let zone = '';
-    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { /* egal */ }
-    const stat = consent ? consent.statistik : FQ.statsPreselected(zone);
+    // Gespeicherte Wahl gilt; beim ersten Mal ist Statistik vorausgewählt
+    const stat = consent ? consent.statistik : true;
     gate.innerHTML = `
       <div class="cookie-card" role="dialog" aria-modal="true" aria-labelledby="cookieTitle">
         <h2 id="cookieTitle">Cookies &amp; Tracking</h2>
-        <p class="muted">Wir verwenden Cookies und ähnliche Technologien für folgende Zwecke.
-          Du kannst selbst entscheiden, was du erlaubst.</p>
+        <div class="cookie-scroll" tabindex="0" role="group" aria-label="Informationen und Einstellungen">
+        <p class="muted">Wir verwenden Cookies und ähnliche Technologien. Du kannst selbst entscheiden, was du erlaubst.
+          Die Regler für die einzelnen Zwecke findest du weiter unten.</p>
+        <h3>Was sind Cookies?</h3>
+        <p class="muted">Cookies sind kleine Dateien, die eine Website in deinem Browser ablegt. Ähnlich funktioniert der lokale
+          Speicher (localStorage), den Free Quiz hauptsächlich nutzt. So weiss die Seite beim nächsten Besuch noch,
+          welche Sets du angelegt hast und wie weit du beim Lernen bist.</p>
+        <h3>Wofür brauchen wir sie?</h3>
+        <p class="muted">Ein Teil ist notwendig, damit Free Quiz überhaupt funktioniert. Statistik ist freiwillig: Sie soll uns zeigen,
+          welche Seiten oft genutzt werden und wo wir etwas verbessern können.</p>
+        <h3>Was wir nicht tun</h3>
+        <p class="muted">Free Quiz zeigt keine Werbung, verwendet kein Marketing-Tracking und gibt keine Daten an Werbenetzwerke weiter.</p>
+        <h3>Deine Wahl</h3>
+        <p class="muted">Du kannst Free Quiz auch ohne Statistik vollständig nutzen. Deine Auswahl änderst du jederzeit
+          unten auf der Seite über „Cookie-Einstellungen“.</p>
+        <h3>Einstellungen</h3>
         <ul class="cookie-cats">
           <li>
             <div><strong>Notwendig</strong>
@@ -1861,6 +1878,7 @@
           </li>
         </ul>
         <p class="small"><a href="#/datenschutz">Datenschutzerklärung</a></p>
+        </div>
         <div class="cookie-buttons">
           <button class="btn primary" type="button" data-choice="all">Alle akzeptieren</button>
           <button class="btn" type="button" data-choice="save">Auswahl speichern</button>
@@ -1927,8 +1945,7 @@
 
         <h2>6. Cookies, Statistik und Tracking</h2>
         <p>Beim ersten Besuch fragt Free Quiz im Cookie-Banner nach deiner Auswahl. Weiterklicken gilt nicht als Zustimmung.
-          Ist dein Gerät auf die Schweizer Zeitzone eingestellt, ist „Statistik“ vorausgewählt: Für anonyme Statistik
-          reicht in der Schweiz, dass du sie ablehnen kannst. Überall sonst, auch in der EU, ist sie nicht vorausgewählt.
+          „Statistik“ ist dabei vorausgewählt, wird aber erst aktiv, wenn du deine Auswahl bestätigst.
           Mit „Alle ablehnen“ oder dem Schalter kannst du sie jederzeit abwählen.</p>
         <ul>
           <li><strong>Notwendig:</strong> siehe Abschnitt 2, immer aktiv.</li>

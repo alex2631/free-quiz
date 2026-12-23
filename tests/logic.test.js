@@ -375,13 +375,6 @@ test('parseConsent prüft gespeicherte Auswahl, nichts ist voreingestellt', () =
   assert.equal(FQ.parseConsent(null), null);
 });
 
-test('statsPreselected nur mit Schweizer Zeitzone', () => {
-  assert.equal(FQ.statsPreselected('Europe/Zurich'), true);
-  assert.equal(FQ.statsPreselected('Europe/Berlin'), false);
-  assert.equal(FQ.statsPreselected('Europe/Vaduz'), false); // Liechtenstein: EWR, DSGVO
-  assert.equal(FQ.statsPreselected(''), false);
-});
-
 test('mergeSets: neuere Fassung gewinnt, nichts geht verloren', () => {
   const local = [{ id: 'a', title: 'A neu', updated: 5 }, { id: 'b', title: 'B', updated: 1 }];
   const remote = [{ id: 'a', title: 'A alt', updated: 3 }, { id: 'c', title: 'C', updated: 9 }];

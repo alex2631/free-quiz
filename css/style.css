@@ -148,6 +148,8 @@ kbd {
 .icon-btn:hover { background: var(--bad-bg); color: var(--bad); }
 
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--brand) 55%, transparent); outline-offset: 2px; }
+/* Ohne Tab-Taste kein Rahmen: sonst leuchten Knöpfe, die per Skript den Fokus bekommen */
+html:not(.kbd) :focus-visible { outline: none; }
 
 .row-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 1rem; }
 
@@ -552,7 +554,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 .drop-zone:hover, .drop-zone.over { border-color: var(--brand); background: var(--brand-soft); }
 .drop-zone.over { transform: scale(1.01); }
 .drop-zone.busy { opacity: 0.6; pointer-events: none; }
-.drop-zone:focus-within { outline: 3px solid var(--brand-soft); outline-offset: 2px; }
+.kbd .drop-zone:focus-within { outline: 3px solid var(--brand-soft); outline-offset: 2px; }
 .drop-icon {
   width: 34px; height: 42px; margin-bottom: 0.3rem; border-radius: 5px 12px 5px 5px; position: relative;
   background: var(--brand);
@@ -606,6 +608,12 @@ body.gate-locked { overflow: hidden; }
 .gate-buttons { margin: 1.2rem 0 0.6rem; }
 .gate-buttons .btn { min-width: 7rem; }
 .cookie-card { width: min(560px, 100%); }
+/* Text und Regler scrollen, die Knöpfe (auch „Alle ablehnen“) bleiben immer sichtbar */
+.cookie-scroll {
+  max-height: min(340px, 45vh); overflow-y: auto; margin: 0 -0.6rem; padding: 0 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+.cookie-scroll h3 { margin: 1rem 0 0.2rem; font-size: 1rem; }
 .cookie-cats { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.6rem; }
 .cookie-cats li {
   display: flex; align-items: center; gap: 1rem; justify-content: space-between;
