@@ -2022,6 +2022,8 @@
   function authMessage(err) {
     const m = String((err && (err.code || err.message)) || '').toLowerCase();
     if (m.includes('captcha_load')) return 'Der Bot-Schutz konnte nicht geladen werden. Prüfe deine Verbindung oder deinen Werbeblocker.';
+    if (m.includes('captcha_rejected')) return `Cloudflare konnte nicht bestätigen, dass du ein Mensch bist (Code ${m.split(':')[1]}). Lade die Seite neu oder nimm einen anderen Browser.`;
+    if (m.includes('captcha_failed')) return 'Der Server hat die Bot-Prüfung nicht angenommen. Versuch es nochmal. Klappt es weiterhin nicht, liegt es an uns und nicht an dir.';
     if (m.includes('captcha')) return 'Bitte bestätige zuerst, dass du kein Roboter bist, und versuch es nochmal.';
     if (m.includes('invalid_credentials') || m.includes('invalid login')) return 'E-Mail oder Passwort stimmt nicht.';
     if (m.includes('email_not_confirmed') || m.includes('not confirmed')) return 'Bitte bestätige zuerst deine E-Mail-Adresse. Schau in dein Postfach (auch im Spam).';
@@ -2188,31 +2190,38 @@
     box.className = 'captcha';
     form.querySelector('.form-error').before(box);
     let token = '';
-    let failed = false;
+    let loadFailed = false;
+    let errorCode = '';     // letzter Fehler von Cloudflare; das Widget versucht es danach selbst nochmal
+    let needsClick = false; // wartet auf das Häkchen
     let widget = null;
     let removed = false;
     const mount = () => loadTurnstile().then((ts) => {
       if (removed || widget !== null) return;
-      failed = false;
+      loadFailed = false;
       widget = ts.render(box, {
         sitekey: BACKEND.captchaKey,
         language: 'de',
         size: 'flexible',
         theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
-        callback: (t) => { token = t; failed = false; },
+        callback: (t) => { token = t; errorCode = ''; needsClick = false; },
         'expired-callback': () => { token = ''; },
-        'error-callback': () => { token = ''; failed = true; return true; },
+        'before-interactive-callback': () => { needsClick = true; },
+        'after-interactive-callback': () => { needsClick = false; },
+        'error-callback': (code) => { token = ''; errorCode = String(code || 'unbekannt'); needsClick = false; return true; },
       });
-    }).catch(() => { failed = true; });
+    }).catch(() => { loadFailed = true; });
     mount();
     return {
       async token() {
-        if (failed && widget === null) await mount(); // beim Laden offline gewesen: nochmal versuchen
-        for (let i = 0; i < 50 && !token && !failed; i++) await new Promise((r) => setTimeout(r, 200));
-        if (!token) throw new Error(failed ? 'captcha_load' : 'captcha_missing');
-        return token;
+        if (loadFailed) await mount(); // beim Laden offline gewesen: nochmal versuchen
+        for (let i = 0; i < 50 && !token && !loadFailed && !needsClick; i++) await new Promise((r) => setTimeout(r, 200));
+        if (token) return token;
+        if (loadFailed) throw new Error('captcha_load');
+        if (errorCode) throw new Error(`captcha_rejected:${errorCode}`);
+        throw new Error('captcha_missing');
       },
-      reset() { token = ''; failed = false; if (widget !== null) window.turnstile.reset(widget); },
+      // Nur eine verbrauchte Bestätigung ersetzen, eine laufende Prüfung nicht abbrechen
+      reset() { if (token && widget !== null) { token = ''; window.turnstile.reset(widget); } },
       remove() { removed = true; if (widget !== null) window.turnstile.remove(widget); },
     };
   }
