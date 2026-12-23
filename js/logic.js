@@ -448,7 +448,7 @@
   // Kategorien sind nur an, wenn sie ausdrücklich gewählt wurden.
   // Erhöhen, wenn sich ändert, wofür zugestimmt wird: dann fragt der Banner alle nochmal.
   // 2 = eigene Statistik eingeführt (vorher war keine aktiv)
-  const CONSENT_VERSION = 2;
+  const CONSENT_VERSION = 3;
 
   function parseConsent(raw, categories = ['statistik']) {
     let obj = raw;
@@ -503,6 +503,20 @@
     if (!(n > 1)) return 1;
     const p = 10 ** Math.floor(Math.log10(n));
     return [1, 2, 5, 10].map((f) => f * p).find((v) => v >= n);
+  }
+
+  // Dauer eines Besuchs, z. B. „12 Min.“ oder „1 Std. 5 Min.“
+  function durationText(ms) {
+    const min = Math.round(ms / 60000);
+    if (!(min >= 1)) return 'unter 1 Min.';
+    const h = Math.floor(min / 60);
+    return [h ? `${h} Std.` : '', min % 60 ? `${min % 60} Min.` : ''].filter(Boolean).join(' ');
+  }
+
+  // Anteil in Prozent; kleine Werte nicht auf 0 runden
+  function shareText(n, total) {
+    const p = total > 0 ? (n / total) * 100 : 0;
+    return p > 0 && p < 1 ? '< 1 %' : `${Math.round(p)} %`;
   }
 
   // ---------- Set teilen ----------
@@ -563,7 +577,7 @@
     uid, shuffle, parseImport, normalize, levenshtein, checkAnswer,
     isKnown, applyResult, pickSession, setStats, validProgress, sanitizeImport,
     mergeFlash, markCard, cardState, parseAge, parseConsent, makeConsent, mergeSets,
-    statsPreselected, statsRegion, statsDevice, statsPage, niceMax,
+    statsPreselected, statsRegion, statsDevice, statsPage, niceMax, durationText, shareText,
     cleanLines, looksLikeBlocks, splitBlocks, columnPairs, mergeLine, removeLine,
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,

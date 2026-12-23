@@ -829,29 +829,33 @@ mark.todo { background: color-mix(in srgb, var(--learn) 30%, transparent); color
 
 .stat-box { background: var(--tile); border-radius: 12px; padding: 1.2rem 1.3rem; margin-top: 1rem; }
 .stat-box h2 { margin: 0 0 1rem; font-size: 1.05rem; }
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
-.stat-grid .stat-box { margin-top: 1rem; }
-.stat-grid .stat-box + .stat-box { margin-top: 1rem; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin: 1rem 0; }
+.stat-grid .stat-box { margin-top: 0; }
 
-.vchart { display: grid; grid-template-columns: auto 1fr; column-gap: 0.7rem; }
+.vchart { padding-top: 0.6rem; display: grid; grid-template-columns: auto 1fr; column-gap: 0.7rem; }
 .vc-axis { position: relative; min-width: 1.6rem; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .vc-axis span { position: absolute; right: 0; transform: translateY(50%); }
 .vc-plot { position: relative; height: 200px; }
 .vc-line { position: absolute; left: 0; right: 0; height: 1px; background: var(--border); }
 .vc-cols { position: absolute; inset: 0; display: flex; }
 .vc-slot { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; }
-.vc-slot span { width: 100%; max-width: 24px; background: var(--chart); border-radius: 4px 4px 0 0; }
+.vc-slot span { width: 100%; max-width: 24px; background: var(--chart); border-radius: 4px 4px 0 0; position: relative; }
+.vc-slot b { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .vc-slot.on { background: var(--hover); }
 .vc-dates { grid-column: 2; display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.8rem; color: var(--muted); }
+.vc-dates.each span { flex: 1; text-align: center; }
 .vc-tip {
   position: absolute; bottom: calc(100% - 1.5rem); transform: translateX(-50%); z-index: 2; pointer-events: none; white-space: nowrap;
   display: flex; flex-direction: column; padding: 0.5rem 0.8rem; border-radius: 10px; font-size: 0.85rem;
   background: var(--text); color: var(--bg); box-shadow: 0 4px 14px rgba(10, 9, 45, 0.25);
 }
 .stat-table { margin-top: 1rem; }
-.stat-table.accounts { margin-top: 0; }
-.stat-table.accounts table { margin-top: 0; }
-.stat-table.accounts td:first-child { overflow-wrap: anywhere; }
+.stat-table.accounts, .stat-table.sessions, .stat-table.accounts table, .stat-table.sessions table { margin-top: 0; }
+.stat-table td small { display: block; color: var(--muted); font-size: 0.78rem; }
+.stat-table .day th { padding-top: 1rem; font-weight: 650; }
+.stat-table .online { color: var(--link); }
+.stat-table.sessions + .btn { margin-top: 0.8rem; }
+.stat-table.accounts td:first-child, .stat-table.sessions td:first-child { overflow-wrap: anywhere; }
 .stat-table summary { cursor: pointer; color: var(--link); font-size: 0.9rem; font-weight: 500; }
 .stat-table table { width: 100%; margin-top: 0.6rem; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 .stat-table th, .stat-table td { padding: 0.35rem 0.2rem; text-align: right; border-bottom: 1px solid var(--border); }
@@ -860,7 +864,8 @@ mark.todo { background: color-mix(in srgb, var(--learn) 30%, transparent); color
 .hbars { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.8rem; }
 .hbars li { display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 0.8rem; font-size: 0.92rem; }
 .hb-num { font-variant-numeric: tabular-nums; font-weight: 600; grid-row: 1; grid-column: 2; }
-.hb-track { grid-column: 1 / -1; height: 8px; }
+.hb-num small { margin-left: 0.5rem; font-weight: 400; color: var(--muted); }
+.hb-track { grid-column: 1 / -1; height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
 .hb-fill { display: block; height: 100%; min-width: 2px; background: var(--chart); border-radius: 0 4px 4px 0; }
 
 /* ================================================================

@@ -359,8 +359,8 @@ test('parseAge akzeptiert nur adult oder minor', () => {
 
 test('makeConsent: ablehnen, akzeptieren und Auswahl', () => {
   const now = new Date('2026-12-14T10:00:00Z');
-  assert.deepEqual(FQ.makeConsent('none', ['statistik'], now), { v: 2, at: '2026-12-14T10:00:00.000Z', statistik: false });
-  assert.deepEqual(FQ.makeConsent('all', ['statistik'], now), { v: 2, at: '2026-12-14T10:00:00.000Z', statistik: true });
+  assert.deepEqual(FQ.makeConsent('none', ['statistik'], now), { v: 3, at: '2026-12-14T10:00:00.000Z', statistik: false });
+  assert.deepEqual(FQ.makeConsent('all', ['statistik'], now), { v: 3, at: '2026-12-14T10:00:00.000Z', statistik: true });
   assert.equal(FQ.makeConsent({ statistik: true }, ['statistik'], now).statistik, true);
   assert.equal(FQ.makeConsent({ statistik: 'ja' }, ['statistik'], now).statistik, false); // nur echtes true zählt
   assert.equal(FQ.makeConsent({}, ['statistik'], now).statistik, false);
@@ -369,9 +369,10 @@ test('makeConsent: ablehnen, akzeptieren und Auswahl', () => {
 test('parseConsent prüft gespeicherte Auswahl, nichts ist voreingestellt', () => {
   const saved = JSON.stringify(FQ.makeConsent('all'));
   assert.equal(FQ.parseConsent(saved).statistik, true);
-  assert.equal(FQ.parseConsent('{"v":2}').statistik, false);
+  assert.equal(FQ.parseConsent('{"v":3}').statistik, false);
   assert.equal(FQ.parseConsent('kaputt'), null);
   assert.equal(FQ.parseConsent('{"v":1,"statistik":true}'), null);
+  assert.equal(FQ.parseConsent('{"v":2,"statistik":true}'), null); // vor den Uhrzeiten: nochmal fragen
   assert.equal(FQ.parseConsent(null), null);
 });
 
@@ -409,4 +410,14 @@ test('Statistik: Gerät und runde Achse', () => {
   assert.equal(FQ.statsDevice(820, true), 'tablet');
   assert.equal(FQ.statsDevice(500, false), 'desktop');
   assert.deepEqual([0, 1, 2, 3, 7, 12, 50, 51].map(FQ.niceMax), [1, 1, 2, 5, 10, 20, 50, 100]);
+});
+
+test('durationText und shareText', () => {
+  assert.equal(FQ.durationText(20000), 'unter 1 Min.');
+  assert.equal(FQ.durationText(12 * 60000), '12 Min.');
+  assert.equal(FQ.durationText(60 * 60000), '1 Std.');
+  assert.equal(FQ.durationText(65 * 60000), '1 Std. 5 Min.');
+  assert.equal(FQ.shareText(3, 4), '75 %');
+  assert.equal(FQ.shareText(1, 500), '< 1 %');
+  assert.equal(FQ.shareText(0, 0), '0 %');
 });

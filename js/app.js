@@ -1761,7 +1761,8 @@
   // ---------- Eigene Statistik ----------
   // Zählt nur mit Zustimmung und nur auf der echten Website. Übertragen werden: Art der Seite, ob dieser
   // Browser heute zum ersten Mal da ist, Gerätetyp und ungefähre Region. Gespeichert werden Tagessummen
-  // und bei angemeldeten Konten, an welchen Tagen sie da waren und wie viele Seiten sie aufgerufen haben.
+  // und bei angemeldeten Konten, an welchen Tagen sie da waren, wie viele Seiten sie aufgerufen haben
+  // und von wann bis wann sie da waren.
 
   const STATS_HOST = 'nostec.site';
   const STATS_DAY_KEY = 'free-quiz:stat-day';
@@ -1801,11 +1802,35 @@
     flushStats();
   }
 
+  // Von wann bis wann ein angemeldetes Konto da ist. Die Uhrzeiten setzt der Server.
+  const SESSION_PING = 60000;   // höchstens eine Meldung pro Minute
+  const SESSION_IDLE = 5 * 60000; // so lange ohne Eingabe gilt man noch als da
+  let lastInput = Date.now();
+  let lastPing = 0;
+
+  async function trackSession(event) {
+    if (location.hostname !== STATS_HOST || !statsReady || !account || age !== 'adult' || !consent || !consent.statistik) return;
+    lastPing = Date.now();
+    try { await sb.rpc('track_session', { event }); } catch (e) { /* die Statistik darf nie stören */ }
+  }
+  function pingSession() {
+    const now = Date.now();
+    if (!document.hidden && now - lastInput < SESSION_IDLE && now - lastPing >= SESSION_PING - 500) trackSession('ping');
+  }
+  ['pointerdown', 'keydown', 'scroll'].forEach((type) => {
+    window.addEventListener(type, () => { lastInput = Date.now(); }, { passive: true, capture: true });
+  });
+  setInterval(pingSession, 15000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { lastInput = Date.now(); pingSession(); }
+    else if (Date.now() - lastInput < SESSION_IDLE) trackSession('ping'); // Ende möglichst genau festhalten
+  });
+
   function saveConsent(choice) {
     consent = FQ.makeConsent(choice, CONSENT_CATEGORIES);
     writeStore(CONSENT_KEY, JSON.stringify(consent));
     bannerOpen = false;
-    if (consent.statistik) trackView();
+    if (consent.statistik) { trackView(); trackSession('open'); }
     else {
       statsQueue = [];
       lastTracked = null;
@@ -1906,8 +1931,8 @@
           <li>
             <div><strong>Statistik</strong>
               <span class="muted small">Wir zählen, welche Art von Seite aufgerufen wird, dazu Gerätetyp und ungefähre Region, als Summen pro Tag.
-                <strong>Wenn du angemeldet bist, sieht der Betreiber auch deinen Kontonamen</strong>, an welchen Tagen du da warst
-                und wie viele Seiten du aufgerufen hast, aber nicht welche. Die Zahlen liegen bei uns, nicht bei einem Werbe- oder Statistikdienst.</span></div>
+                <strong>Wenn du angemeldet bist, sieht der Betreiber auch deinen Kontonamen und von wann bis wann du da warst</strong>
+                (Datum und Uhrzeit), dazu wie viele Seiten du aufgerufen hast, aber nicht welche. Die Zahlen liegen bei uns, nicht bei einem Werbe- oder Statistikdienst.</span></div>
             <label class="switch"><input type="checkbox" id="catStatistik" ${stat ? 'checked' : ''}><span></span><em class="sr-only">Statistik erlauben</em></label>
           </li>
         </ul>
@@ -1991,9 +2016,11 @@
             Daraus speichern wir Summen pro Tag, die sich keiner Person zuordnen lassen, in unserer Datenbank bei
             Supabase in Zürich. Bei der Übertragung erhält Supabase technisch deine IP-Adresse; in der Statistik steht sie nicht.</li>
           <li><strong>Statistik mit Konto:</strong> Bist du angemeldet und hast Statistik erlaubt, speichern wir zusätzlich zu deinem Konto,
-            an welchen Tagen du Free Quiz genutzt hast und wie viele Seiten du an dem Tag aufgerufen hast. Der Betreiber sieht das
+            an welchen Tagen du Free Quiz genutzt hast und wie viele Seiten du an dem Tag aufgerufen hast. Ausserdem speichern wir
+            Datum und Uhrzeit, wann du dich anmeldest oder Free Quiz angemeldet öffnest, wann du zuletzt aktiv warst und ob du dich
+            abgemeldet hast. Dafür meldet dein Browser, solange du die Seite benutzt, etwa jede Minute, dass du noch da bist. Der Betreiber sieht das
             zusammen mit deinem Kontonamen, um zu verstehen, wie regelmässig Free Quiz genutzt wird. Welche Seiten oder Sets du geöffnet
-            hast, wird dabei nicht gespeichert. Diese Angaben löschen wir nach 90 Tagen oder sofort, wenn du dein Konto löschst.
+            hast, wird dabei nicht gespeichert. Die Uhrzeiten löschen wir nach 30 Tagen, die übrigen Angaben nach 90 Tagen, alles sofort, wenn du dein Konto löschst.
             Wählst du Statistik ab, kommen keine neuen dazu; frühere löschen wir auf Anfrage auch vorher.</li>
         </ul>
         <p>Free Quiz verwendet kein Marketing-Tracking, keine Werbung, kein Session-Replay und gibt keine Daten an Werbenetzwerke weiter.
@@ -2017,7 +2044,8 @@
           an- oder abmeldet oder sein Passwort ändert, zusammen mit der E-Mail-Adresse und je nach Vorgang der IP-Adresse.
           Diese Einträge werden nach 30 Tagen automatisch gelöscht, auch wenn du dein Konto vorher löschst.
           Solange du angemeldet bist, speichert Supabase ausserdem die IP-Adresse und den Browser dieser Anmeldung.
-          Wir nutzen diese Angaben nur für die Sicherheit, nicht für Statistik.</p>
+          Wir nutzen diese Protokolle nur für die Sicherheit. Die Uhrzeiten in der Statistik (Abschnitt 6) erfassen wir getrennt davon
+          und nur, wenn du Statistik erlaubt hast.</p>
         ${BACKEND.captchaKey ? `<p><strong>Bot-Schutz:</strong> Beim Anmelden, Registrieren, bei „Passwort vergessen“ und beim Löschen des Kontos prüft
           <strong>Cloudflare Turnstile</strong> (Cloudflare, Inc., USA), ob ein Mensch das Formular ausfüllt. Dabei erhält Cloudflare
           technische Angaben wie deine IP-Adresse und Angaben zu deinem Browser. Turnstile wird erst geladen, wenn du eines dieser Fenster öffnest.</p>` : ''}` : ''}
@@ -2215,6 +2243,7 @@
       throw e;
     }
     await pushNow();
+    trackSession('login');
     checkStatsAdmin();
     updateAccountBtn();
     setSyncState(syncState);
@@ -2488,6 +2517,8 @@
       confirmLabel: 'Abmelden',
     });
     if (!ok || !account) return;
+    // Abmeldezeit festhalten, aber das Abmelden nie länger als 1,5 Sekunden aufhalten
+    await Promise.race([trackSession('logout'), new Promise((resolve) => setTimeout(resolve, 1500))]);
     try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* egal */ }
     data.sets = [];
     Store.save(data);
@@ -2606,6 +2637,7 @@
     }
     try {
       account.user = { id: session.user.id, email: session.user.email, name: userName(session.user) };
+      trackSession('open');
       const remote = await loadRemote();
       if (account.dirty) {
         adopt(remote, true); // Ungespeicherte Änderungen von diesem Gerät nicht verlieren
@@ -2624,7 +2656,8 @@
 
   // ---------- Statistik-Seite ----------
 
-  let statsDays = 30;
+  let statsDays = 7;
+  let statsAllSessions = false; // alle Besuche zeigen statt nur der neuesten
   const STATS_REFRESH = 30000; // offene Seite alle 30 Sekunden aktualisieren
   const STATS_LABELS = {
     page: { home: 'Startseite', new: 'Neues Set', set: 'Set-Übersicht', edit: 'Set bearbeiten', cards: 'Karteikarten', learn: 'Lernen', choice: 'Multiple Choice', privacy: 'Datenschutz' },
@@ -2672,8 +2705,10 @@
       if (next === shown) return; // nichts Neues: nicht neu zeichnen
       shown = next;
       const open = !!body.querySelector('details[open]');
+      const scroll = window.scrollY;
       drawStats(body, st);
       if (open) body.querySelector('details').open = true;
+      window.scrollTo(0, scroll);
     };
     // Nur solange der Tab sichtbar ist; beim Zurückkommen gleich nachholen
     const refresh = () => { if (!document.hidden && !busy && Date.now() - loadedAt >= STATS_REFRESH - 500) load(); };
@@ -2696,17 +2731,33 @@
     const short = (iso) => date(iso, { day: 'numeric', month: 'short' });
     const { days } = st;
     const sum = (key) => days.reduce((a, d) => a + d[key], 0);
-    const max = FQ.niceMax(Math.max(...days.map((d) => d.visits)));
+    const peak = Math.max(...days.map((d) => d.visits));
+    const max = Math.max(5, FQ.niceMax(peak)); // mindestens 5, sonst sieht schon ein einzelner Besucher nach viel aus
+    const labelled = (d) => d.visits > 0 && (days.length <= 7 || d.visits === peak);
     const ticks = max > 1 && max % 2 === 0 ? [max, max / 2, 0] : [max, 0];
     const marks = [0, Math.floor((days.length - 1) / 2), days.length - 1];
     const bars = (metric) => {
       const rows = Object.entries(st.groups[metric] || {}).sort((a, b) => b[1] - a[1]);
-      const top = rows.length ? rows[0][1] : 1;
+      const total = rows.reduce((a, [, n]) => a + n, 0);
       return rows.length ? `<ul class="hbars">${rows.map(([k, n]) => `
         <li><span class="hb-name">${esc(STATS_LABELS[metric][k] || k)}</span>
-          <span class="hb-track"><span class="hb-fill" style="width:${(n / top) * 100}%"></span></span>
-          <span class="hb-num">${num(n)}</span></li>`).join('')}</ul>` : '<p class="muted small">Noch keine Daten.</p>';
+          <span class="hb-track"><span class="hb-fill" style="width:${(n / total) * 100}%"></span></span>
+          <span class="hb-num">${num(n)}<small>${FQ.shareText(n, total)}</small></span></li>`).join('')}</ul>` : '<p class="muted small">Noch keine Daten.</p>';
     };
+    // Besuche angemeldeter Konten, nach Tag gruppiert, immer in Schweizer Zeit
+    const zurich = { timeZone: 'Europe/Zurich' };
+    const clock = (t) => new Date(t).toLocaleTimeString('de-CH', { ...zurich, hour: '2-digit', minute: '2-digit' });
+    const dayOf = (t) => new Date(t).toLocaleDateString('de-CH', { ...zurich, weekday: 'short', day: 'numeric', month: 'long' });
+    const sessions = st.sessions || [];
+    const sessionRows = (list) => list.map((s, i) => {
+      const day = dayOf(s.start);
+      const head = i === 0 || dayOf(list[i - 1].start) !== day ? `<tr class="day"><th colspan="4" scope="rowgroup">${day}</th></tr>` : '';
+      const end = s.online ? '<strong class="online">jetzt da</strong>'
+        : `${clock(s.end)}${dayOf(s.end) !== day ? ' (Folgetag)' : ''}<small>${s.out ? 'abgemeldet' : 'zuletzt aktiv'}</small>`;
+      return `${head}<tr><td>${esc(s.name)}</td><td>${clock(s.start)}<small>${s.via === 'login' ? 'angemeldet' : 'geöffnet'}</small></td>
+        <td>${end}</td><td>${FQ.durationText(new Date(s.end) - new Date(s.start))}</td></tr>`;
+    }).join('');
+    const SHOWN = 20;
     body.innerHTML = `
       <div class="stats">
         <div><span class="num">${num(days[days.length - 1].visits)}</span>Besucher heute</div>
@@ -2719,11 +2770,14 @@
           <div class="vc-axis" aria-hidden="true">${ticks.map((t) => `<span style="bottom:${(t / max) * 100}%">${num(t)}</span>`).join('')}</div>
           <div class="vc-plot">
             ${ticks.map((t) => `<i class="vc-line" style="bottom:${(t / max) * 100}%"></i>`).join('')}
-            <div class="vc-cols">${days.map((d, i) => `<div class="vc-slot" data-i="${i}"><span style="height:${(d.visits / max) * 100}%"></span></div>`).join('')}</div>
+            <div class="vc-cols">${days.map((d, i) => `<div class="vc-slot" data-i="${i}"><span style="height:${(d.visits / max) * 100}%">${labelled(d) ? `<b>${num(d.visits)}</b>` : ''}</span></div>`).join('')}</div>
             <div class="vc-tip" hidden></div>
           </div>
-          <div class="vc-dates" aria-hidden="true">${marks.map((i) => `<span>${short(days[i].day)}</span>`).join('')}</div>
+          <div class="vc-dates${days.length <= 7 ? ' each' : ''}" aria-hidden="true">${days.length <= 7
+            ? days.map((d) => `<span>${date(d.day, { day: 'numeric', month: 'numeric' })}</span>`).join('')
+            : marks.map((i) => `<span>${short(days[i].day)}</span>`).join('')}</div>
         </div>
+        ${st.since && st.since > days[0].day ? `<p class="muted small">Gezählt wird seit dem ${date(st.since, { day: 'numeric', month: 'long', year: 'numeric' })}. Davor gibt es keine Zahlen.</p>` : ''}
         <details class="stat-table"><summary>Als Tabelle anzeigen</summary>
           <table><thead><tr><th>Tag</th><th>Besucher</th><th>Aufrufe</th></tr></thead>
           <tbody>${[...days].reverse().map((d) => `<tr><td>${date(d.day, { day: '2-digit', month: '2-digit', year: 'numeric' })}</td><td>${num(d.visits)}</td><td>${num(d.views)}</td></tr>`).join('')}</tbody></table>
@@ -2735,6 +2789,16 @@
         <section class="stat-box"><h2>Region</h2>${bars('region')}</section>
       </div>
       <section class="stat-box">
+        <h2>Wer war wann da?</h2>
+        ${sessions.length ? `<div class="stat-table sessions"><table>
+          <thead><tr><th>Name</th><th>Von</th><th>Bis</th><th>Dauer</th></tr></thead>
+          <tbody>${sessionRows(statsAllSessions ? sessions : sessions.slice(0, SHOWN))}</tbody></table></div>
+          ${!statsAllSessions && sessions.length > SHOWN ? `<button class="btn" type="button" id="moreSessions">Alle ${sessions.length} anzeigen</button>` : ''}`
+          : '<p class="muted small">In diesem Zeitraum war noch kein angemeldetes Konto da.</p>'}
+        <p class="muted small">„Abgemeldet“ steht nur da, wenn jemand auf „Abmelden“ geklickt hat. Sonst siehst du, wann die Person zuletzt aktiv war,
+          auf etwa eine Minute genau. Nach 30 Minuten Pause beginnt ein neuer Eintrag. Einträge werden nach 30 Tagen gelöscht.</p>
+      </section>
+      <section class="stat-box">
         <h2>Angemeldete Konten</h2>
         ${(st.accounts || []).length ? `<div class="stat-table accounts"><table>
           <thead><tr><th>Name</th><th>Tage</th><th>Aufrufe</th><th>Zuletzt</th></tr></thead>
@@ -2743,6 +2807,9 @@
       </section>
       <p class="muted small">Gezählt wird nur, wer „Statistik“ erlaubt hat. Ein Besucher ist ein Browser pro Tag: Wer an drei Tagen kommt, zählt als drei Besuche.
         Deine eigenen Besuche mit diesem Konto zählen nicht mit.</p>`;
+
+    const more = body.querySelector('#moreSessions');
+    if (more) more.onclick = () => { statsAllSessions = true; drawStats(body, st); };
 
     const cols = body.querySelector('.vc-cols');
     const tip = body.querySelector('.vc-tip');
