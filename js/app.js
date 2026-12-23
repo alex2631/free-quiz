@@ -2205,11 +2205,13 @@
           Wenn du ein Konto erstellst, speichern wir deine E-Mail-Adresse, deinen Namen, dein Passwort
           (nur verschlüsselt als Hash, nie im Klartext) sowie deine Sets, deinen Fortschritt und deine Einstellungen,
           damit du sie auf allen Geräten hast. Dafür nutzen wir <strong>Supabase</strong> (Supabase, Inc., USA);
-          die Daten liegen in einem Rechenzentrum in <strong>Zürich (Schweiz)</strong>. Für die Bestätigung deiner
-          E-Mail-Adresse und für „Passwort vergessen“ verschickt Supabase E-Mails an dich.
-          Nach dem Anmelden liegt ein Anmelde-Schlüssel in deinem Browser. Beim Laden der Anmeldung wird die Programmbibliothek
+          die Daten liegen in einem Rechenzentrum in <strong>Zürich (Schweiz)</strong>. Nach dem Anmelden liegt ein Anmelde-Schlüssel in deinem Browser. Beim Laden der Anmeldung wird die Programmbibliothek
           von Supabase über jsDelivr geladen (siehe Abschnitt 4). Du kannst dein Konto jederzeit im Konto-Menü löschen;
           dabei werden alle Daten im Konto endgültig entfernt.</p>
+        <p><strong>E-Mails:</strong> Für die Bestätigung deiner E-Mail-Adresse und für „Passwort vergessen“ schicken wir dir eine E-Mail.
+          Den Versand übernimmt <strong>Resend</strong> (USA) über Server in Irland. Resend erhält dafür deine E-Mail-Adresse und den Inhalt
+          der E-Mail und kann diese Angaben auch in den USA speichern. Ob du die E-Mail öffnest oder einen Link anklickst, lassen wir nicht messen.
+          Werbung schicken wir dir nicht.</p>
         <p><strong>Login-Protokolle:</strong> Damit wir Missbrauch erkennen können, wird protokolliert, wann sich ein Konto registriert,
           an- oder abmeldet oder sein Passwort ändert, zusammen mit der E-Mail-Adresse und je nach Vorgang der IP-Adresse.
           Diese Einträge werden nach 30 Tagen automatisch gelöscht, auch wenn du dein Konto vorher löschst.

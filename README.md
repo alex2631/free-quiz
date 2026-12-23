@@ -73,6 +73,7 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 | `js/logic.js` | Lernlogik ohne Oberfläche: Antworten prüfen, Wiederholung, Import |
 | `js/storage.js` | Speichern im Browser |
 | `js/app.js` | Oberfläche und Seiten |
+| `emails/` | Texte der E-Mails (werden nicht auf die Website geladen) |
 | `tests/logic.test.js` | Tests für die Lernlogik |
 
 ## Tests
@@ -90,6 +91,9 @@ Verbindungsdaten stehen oben im Abschnitt `BACKEND` in `js/app.js` (der *publish
 Die Bibliothek `@supabase/supabase-js` wird beim Start von jsDelivr geladen.
 
 - Registrieren mit E-Mail-Bestätigung, Anmelden, „Passwort vergessen“, Abmelden, Konto löschen
+- E-Mails (Bestätigung, neues Passwort) verschickt Resend über SMTP, Absender `noreply@nostec.site`.
+  Die Texte liegen in `emails/` und sind von Hand in Supabase eingetragen (Authentication → Emails): bei Änderungen beides anpassen.
+  Limits: 60 pro Stunde (Supabase), 100 pro Tag und 3000 pro Monat (Resend, gratis). Der Schlüssel steht nur in Supabase, nie im Code.
 - Sets, Fortschritt und Einstellungen werden nach jeder Änderung automatisch ins Konto gespeichert;
   beim Anmelden werden die Sets vom Gerät mit denen im Konto zusammengeführt (neuere Fassung gewinnt)
 - Konflikte zwischen zwei Geräten werden zusammengeführt; ohne Verbindung wird später nachgeholt
