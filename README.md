@@ -26,6 +26,7 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
     - Text wird mit [PDF.js](https://github.com/mozilla/pdf.js) im Browser ausgelesen, nichts wird hochgeladen
     - linke und rechte Spalte werden über die Position erkannt und als Paare zugeordnet
     - Quizlet-Listen (Drucken → Layout „groß“): Kopfzeile und Seitenzahl fallen weg, der Name wird als Titel übernommen
+    - Anleitung mit Bildern für Nutzer: `#/anleitung` (Bilder in `img/anleitung`, persönliche Dateien darauf sind unkenntlich)
     - nur PDFs mit echtem Text, keine eingescannten Bilder
 - **Karteikarten**: umdrehen (Antippen/Leertaste), dann einordnen
   - nach rechts wischen (oder →): **Kann ich**, nach links (oder ←): **Noch lernen**

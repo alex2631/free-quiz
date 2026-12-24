@@ -9,6 +9,7 @@
  *   #/learn/ID    Lernmodus
  *   #/choice/ID   Multiple Choice
  *   #/datenschutz Datenschutzerklärung
+ *   #/anleitung   Set von Quizlet übernehmen, mit Bildern (img/anleitung)
  *   #/s/<Link>    geteiltes Set ansehen und übernehmen (nur angemeldet)
  *   #/statistik   Besucherzahlen (nur für berechtigte Konten), #/statistik/<Konto-ID> Profil
  */
@@ -224,6 +225,7 @@
     else if (view === 'choice') renderChoice(set);
     else if (view === 's') renderShared(id || '');
     else if (view === 'datenschutz') renderPrivacy();
+    else if (view === 'anleitung') renderGuide();
     else if (view === 'statistik') renderStats(id);
     else if (view === 'mitteilungen') renderInbox(id);
     else renderHome();
@@ -927,7 +929,7 @@
         <div class="tab-pane" data-pane="pdf" hidden>
           <p class="muted small">PDF mit einer Vokabelliste auswählen, z. B. ein Arbeitsblatt. Free Quiz liest den Text
             direkt auf deinem Gerät, nichts wird hochgeladen. Begriffe links und Definitionen rechts werden automatisch zugeordnet.</p>
-          <p class="muted small"><strong>Von Quizlet:</strong> Beim Set auf die drei Punkte und „Drucken“ klicken, das Layout „groß“ wählen, das PDF speichern und hier auswählen.</p>
+          <p class="muted small"><strong>Von Quizlet:</strong> Speichere das Set dort als PDF und wähle es hier aus. <a href="#/anleitung" target="_blank" rel="noopener">Anleitung mit Bildern</a></p>
           <label class="drop-zone" id="dropZone">
             <input type="file" id="pdfFile" accept="application/pdf,.pdf" multiple hidden>
             <span class="drop-icon" aria-hidden="true"></span>
@@ -2322,6 +2324,46 @@
   };
 
   // ---------- Datenschutzerklärung ----------
+
+  // ---------- Anleitung: Set von Quizlet übernehmen ----------
+
+  // Bild, Breite, Höhe, Beschreibung für Screenreader
+  const GUIDE_STEPS = [
+    ['Set in Quizlet öffnen', 'Öffne das Lernset am Computer und klicke oben rechts auf die <strong>drei Punkte</strong>.',
+      [1200, 428], 'Quizlet-Set, die drei Punkte oben rechts sind rot eingekreist'],
+    ['Auf „Drucken“ klicken', 'Es geht ein Menü auf. Klicke dort auf <strong>Drucken</strong>. Du brauchst keinen Drucker.',
+      [1200, 428], 'Menü der drei Punkte, „Drucken“ ist rot eingekreist'],
+    ['Layout „groß“ wählen', 'Wähle links <strong>groß</strong>. Nur dieses Layout ist mit Free Quiz getestet. Das Häkchen bei „Begriffe und Definitionen austauschen“ lässt du weg.',
+      [1200, 639], 'Druckseite von Quizlet, das Layout „groß“ ist rot eingekreist'],
+    ['PDF speichern', 'Klicke rechts oben über der Liste auf den <strong>Doppelpfeil (1)</strong> und dann auf <strong>Speichern (2)</strong>. So sieht es in Firefox aus. In Chrome und Edge klickst du stattdessen direkt auf das Symbol zum Herunterladen oder Speichern.',
+      [880, 402], 'PDF-Ansicht, der Doppelpfeil und „Speichern“ sind rot eingekreist'],
+    ['In Free Quiz den Tab „PDF“ öffnen', 'Klicke in Free Quiz auf <a href="#/new"><strong>+ Neues Set</strong></a>, dann auf den Tab <strong>PDF (1)</strong> und auf <strong>PDF auswählen (2)</strong>.',
+      [875, 860], 'Neues Lernset in Free Quiz, der Tab „PDF“ und „PDF auswählen“ sind rot eingekreist'],
+    ['Datei auswählen', 'Wähle das <strong>gespeicherte PDF (1)</strong>, meistens liegt es in den Downloads und heisst „document.pdf“. Klicke auf <strong>Öffnen (2)</strong>.',
+      [1188, 762], 'Dateifenster, das PDF und „Öffnen“ sind rot eingekreist, andere Dateien sind unkenntlich gemacht'],
+    ['Prüfen und speichern', 'Den Titel setzt Free Quiz selbst ein. Schau in der Vorschau, ob Begriff und Definition zusammenpassen, und klicke auf <strong>Karten übernehmen (1)</strong>. Zum Schluss klickst du auf <strong>Speichern (2)</strong>.',
+      [875, 728], 'Vorschau in Free Quiz, „Karten übernehmen“ und „Speichern“ sind rot eingekreist'],
+  ];
+
+  function renderGuide() {
+    document.title = 'Set von Quizlet übernehmen · Free Quiz';
+    app.innerHTML = `
+      <a class="back" href="#/">‹ Alle Sets</a>
+      <article class="guide">
+        <h1>Set von Quizlet übernehmen</h1>
+        <p class="muted">So holst du ein Lernset von Quizlet in ${plural(GUIDE_STEPS.length, 'Schritt', 'Schritten')} zu Free Quiz. Am einfachsten geht es am Computer.</p>
+        <ol class="guide-steps">
+          ${GUIDE_STEPS.map(([title, text, [w, h], alt], i) => `<li>
+            <h2>${title}</h2>
+            <p>${text}</p>
+            <img src="img/anleitung/${i + 1}.webp" width="${w}" height="${h}" alt="${alt}" ${i ? 'loading="lazy"' : ''}>
+          </li>`).join('')}
+        </ol>
+        <p class="muted small">Bilder und Ton werden nicht übernommen. Sets von anderen Leuten sind zum Lernen für dich gedacht, teile sie nur weiter, wenn du das darfst.
+          Free Quiz gehört nicht zu Quizlet. Quizlet ist eine Marke der Quizlet, Inc.</p>
+        <a class="btn primary" href="#/new">+ Neues Set</a>
+      </article>`;
+  }
 
   function renderPrivacy() {
     document.title = 'Datenschutz · Free Quiz';

@@ -707,6 +707,14 @@ body.gate-locked { overflow: hidden; }
 .switch input:focus-visible + span { outline: 3px solid var(--brand-soft); outline-offset: 2px; }
 .switch em { font-style: normal; font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
 
+.guide { max-width: 760px; }
+.guide-steps { list-style: none; margin: 1.5rem 0; padding: 0; counter-reset: step; }
+.guide-steps li { counter-increment: step; margin-bottom: 2.4rem; }
+.guide-steps h2 { display: flex; align-items: center; gap: 0.7rem; margin: 0 0 0.4rem; font-size: 1.2rem; }
+.guide-steps h2::before { content: counter(step); display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: var(--brand); color: #fff; font-size: 1rem; }
+.guide-steps p { margin: 0 0 0.8rem; }
+.guide-steps img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+
 .legal { max-width: 70ch; }
 .legal h2 { font-size: 1.15rem; margin-top: 1.8rem; }
 .legal ul { padding-left: 1.2rem; }
