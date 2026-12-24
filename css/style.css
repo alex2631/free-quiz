@@ -205,6 +205,13 @@ html:not(.kbd) :focus-visible { outline: none; }
   font: inherit; font-weight: 600; color: var(--muted); overflow-wrap: anywhere;
 }
 .chips button:hover { background: var(--hover); color: var(--text); }
+.chips .chip-new { border-style: dashed; color: var(--link); }
+.subject-tools { margin: -0.4rem 0 1rem; }
+.pick-sets { margin: 0 0 1.2rem; padding: 0; border: 0; max-height: 14rem; overflow-y: auto; }
+.pick-sets legend { font-weight: 650; margin-bottom: 0.35rem; padding: 0; }
+.pick-sets label { display: flex; align-items: center; gap: 0.7rem; padding: 0.45rem 0.2rem; cursor: pointer; overflow-wrap: anywhere; }
+.pick-sets input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--brand); }
+.pick-sets span { min-width: 0; }
 .chips button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; }
@@ -294,7 +301,7 @@ input, textarea, select {
   font: inherit; color: inherit; background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px;
 }
-.field input { width: 100%; padding: 0.7rem 0.9rem; font-size: 1.1rem; }
+.field input, .field select { width: 100%; padding: 0.7rem 0.9rem; font-size: 1.1rem; }
 input:focus, textarea:focus, select:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
 
 .import {

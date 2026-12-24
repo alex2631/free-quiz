@@ -551,19 +551,14 @@
   const cleanSubject = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, SUBJECT_MAX).trim() : '');
 
   // Alle Fächer der Sets, jedes einmal, alphabetisch („englisch“ und „Englisch“ sind dasselbe)
-  function subjectList(sets) {
+  // extra: gespeicherte Fächer, auch solche ohne Set
+  function subjectList(sets, extra = []) {
     const byKey = new Map();
-    for (const s of sets || []) {
-      const name = cleanSubject(s && s.subject);
+    for (const v of [...(Array.isArray(extra) ? extra : []), ...(sets || []).map((s) => s && s.subject)]) {
+      const name = cleanSubject(v);
       if (name && !byKey.has(name.toLowerCase())) byKey.set(name.toLowerCase(), name);
     }
     return [...byKey.values()].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
-  }
-
-  // Eingetipptes Fach; gibt es das schon, dessen Schreibweise nehmen
-  function matchSubject(input, subjects) {
-    const name = cleanSubject(input);
-    return subjects.find((s) => s.toLowerCase() === name.toLowerCase()) || name;
   }
 
   function sanitizeImport(json, existingIds = []) {
@@ -609,7 +604,7 @@
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,
     flashRoundDone, flashAllKnown, flashNextRound,
-    mcOptions, mcSession, cleanSubject, subjectList, matchSubject, shareSetData, sameContent, fileSlug, layoutPairs,
+    mcOptions, mcSession, cleanSubject, subjectList, shareSetData, sameContent, fileSlug, layoutPairs,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

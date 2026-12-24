@@ -292,9 +292,8 @@ test('Fächer: einmalig, sortiert, bleiben in der Sicherung, werden nicht geteil
   const sets = [{ subject: 'Englisch' }, { subject: ' englisch ' }, { subject: 'Bio' }, { subject: '' }, {}, { subject: 5 }];
   assert.deepEqual(FQ.subjectList(sets), ['Bio', 'Englisch']);
   assert.deepEqual(FQ.subjectList(null), []);
-  assert.equal(FQ.matchSubject('  ENGLISCH ', ['Bio', 'Englisch']), 'Englisch');
-  assert.equal(FQ.matchSubject(' Alte   Geschichte ', ['Bio']), 'Alte Geschichte');
-  assert.equal(FQ.matchSubject('  ', ['Bio']), '');
+  assert.deepEqual(FQ.subjectList(sets, ['Mathe', 'ENGLISCH', 7, '']), ['Bio', 'ENGLISCH', 'Mathe']);
+  assert.deepEqual(FQ.subjectList(sets, 'kaputt'), ['Bio', 'Englisch']);
   assert.equal(FQ.cleanSubject('x'.repeat(100)).length, 40);
   const cards = [{ term: 'a', definition: 'b' }];
   const [a, b, c] = FQ.sanitizeImport({ sets: [{ subject: ' Bio ', cards }, { subject: { x: 1 }, cards }, { cards }] });

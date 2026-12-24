@@ -351,24 +351,94 @@
   let homeSubject = null; // gewähltes Fach, null = alle, '' = ohne Fach
   const inSubject = (set, name) => FQ.cleanSubject(set.subject).toLowerCase() === name.toLowerCase();
 
+  // Fächer stehen in den Einstellungen (auch leere) und bei den Sets
+  const allSubjects = () => FQ.subjectList(data.sets, data.settings.subjects);
+
+  // Neues Fach anlegen oder (mit name) umbenennen, Sets zuordnen und löschen
+  function openSubjectDialog(name) {
+    const sets = [...data.sets].sort((a, b) => b.updated - a.updated);
+    const { form, close } = formModal(`
+      <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="subjectTitle" novalidate>
+        <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
+        <h2 id="subjectTitle">${name ? 'Fach bearbeiten' : 'Neues Fach'}</h2>
+        <label class="field"><span>Name</span>
+          <input name="subject" type="text" maxlength="40" autocomplete="off" placeholder="z. B. Englisch" value="${esc(name)}"></label>
+        ${sets.length ? `<fieldset class="pick-sets"><legend>Welche Sets gehören dazu?</legend>
+          ${sets.map((s, i) => `<label><input type="checkbox" value="${i}" ${name && inSubject(s, name) ? 'checked' : ''}>
+            <span>${esc(s.title)}${FQ.cleanSubject(s.subject) && !(name && inSubject(s, name)) ? ` <small class="muted">jetzt in ${esc(s.subject)}</small>` : ''}</span></label>`).join('')}
+        </fieldset>` : ''}
+        <p class="form-error" role="alert" hidden></p>
+        <div class="row-actions">
+          ${name ? '<button class="btn danger" type="button" data-remove>Fach löschen</button>' : ''}
+          <span class="spacer"></span>
+          <button class="btn" type="button" data-close>Abbrechen</button>
+          <button class="btn primary" type="submit">${name ? 'Speichern' : 'Fach anlegen'}</button>
+        </div>
+      </form>`, async (f, done) => {
+      const next = FQ.cleanSubject(f.subject.value);
+      if (!next) throw new Error('Bitte einen Namen eingeben.');
+      const others = allSubjects().filter((s) => s !== name);
+      if (others.some((s) => s.toLowerCase() === next.toLowerCase())) throw Object.assign(new Error(`Das Fach „${next}“ gibt es schon.`), { plain: true });
+      if (!name && others.length >= 50) throw new Error('Mehr als 50 Fächer gehen nicht.');
+      const picked = new Set([...f.querySelectorAll('.pick-sets input:checked')].map((el) => sets[Number(el.value)]));
+      changeSubjects([...others, next], (s) => (picked.has(s) ? next : name && inSubject(s, name) ? '' : null));
+      homeSubject = next;
+      done();
+      renderHome();
+      toast(name ? 'Gespeichert.' : `Fach „${next}“ angelegt.`);
+    });
+    const remove = form.querySelector('[data-remove]');
+    if (remove) remove.onclick = async () => {
+      close();
+      if (!await confirmDialog({ title: `Fach „${name}“ löschen?`, text: 'Die Sets bleiben erhalten, sie haben danach kein Fach mehr.', confirmLabel: 'Löschen', danger: true })) return;
+      changeSubjects(allSubjects().filter((s) => s !== name), (s) => (inSubject(s, name) ? '' : null));
+      homeSubject = null;
+      renderHome();
+      toast(`Fach „${name}“ gelöscht.`);
+    };
+    form.subject.focus();
+  }
+
+  // pick(set) gibt das neue Fach zurück, '' = keines, null = unverändert
+  function changeSubjects(list, pick) {
+    // „updated“ muss steigen, damit die Änderung beim Abgleich gewinnt; die Reihenfolge der Sets bleibt
+    const now = Date.now();
+    [...data.sets].sort((a, b) => a.updated - b.updated).forEach((s, i) => {
+      const to = pick(s);
+      if (to === null || to === (s.subject || '')) return;
+      if (to) s.subject = to; else delete s.subject;
+      s.updated = now + i;
+    });
+    data.settings.subjects = list;
+    save();
+  }
+
   function renderHome() {
     const all = [...data.sets].sort((a, b) => b.updated - a.updated);
-    const subjects = FQ.subjectList(all);
+    const subjects = allSubjects();
     const without = all.some((s) => inSubject(s, ''));
-    // Das gewählte Fach kann inzwischen leer sein, z. B. nach dem Löschen
-    if (!subjects.length || (homeSubject !== null && !all.some((s) => inSubject(s, homeSubject)))) homeSubject = null;
+    // Das gewählte Fach kann inzwischen weg sein, z. B. auf einem anderen Gerät gelöscht
+    if (!subjects.length || (homeSubject === '' && !without) || (homeSubject && !subjects.includes(homeSubject))) homeSubject = null;
     const sets = homeSubject === null ? all : all.filter((s) => inSubject(s, homeSubject));
-    const choices = [[null, 'Alle'], ...subjects.map((s) => [s, s]), ...(without ? [['', 'Ohne Fach']] : [])];
+    const choices = subjects.length ? [[null, 'Alle'], ...subjects.map((s) => [s, s]), ...(without ? [['', 'Ohne Fach']] : [])] : [];
     document.title = 'Free Quiz';
     app.innerHTML = `
       <div class="page-head">
         <h1>Deine Lernsets</h1>
-        ${sets.length ? '<a class="btn primary" href="#/new">+ Neues Set</a>' : ''}
+        ${all.length ? '<a class="btn primary" href="#/new">+ Neues Set</a>' : ''}
       </div>
-      ${subjects.length ? `<div class="chips" role="group" aria-label="Fach">
+      ${all.length || subjects.length ? `<div class="chips" role="group" aria-label="Fach">
         ${choices.map(([key, label], i) => `<button type="button" data-choice="${i}" aria-pressed="${key === homeSubject}">${esc(label)}</button>`).join('')}
+        <button type="button" class="chip-new" id="newSubject">+ Neues Fach</button>
       </div>` : ''}
-      ${sets.length ? `<div class="grid">${sets.map((s, i) => setTile(s, i)).join('')}</div>` : `
+      ${homeSubject ? `<p class="subject-tools"><button class="link-btn" type="button" id="editSubject">„${esc(homeSubject)}“ bearbeiten</button></p>` : ''}
+      ${!sets.length && all.length ? `<div class="empty">
+          <p class="big">Noch keine Sets in diesem Fach</p>
+          <div class="row-actions center">
+            <a class="btn primary" href="#/new">+ Neues Set</a>
+            <button class="btn" type="button" id="fillSubject">Vorhandene Sets hinzufügen</button>
+          </div>
+        </div>` : sets.length ? `<div class="grid">${sets.map((s, i) => setTile(s, i)).join('')}</div>` : `
         <div class="empty">
           <div class="empty-art" aria-hidden="true"><span></span><span></span></div>
           <p class="big">Noch keine Lernsets</p>
@@ -387,11 +457,15 @@
         <p class="muted">Hat dir jemand ein Set geschickt? Lade die Datei mit „Datei laden“.
           Ein Set verschickst du auf seiner Seite mit „Teilen“, per Link oder als Datei.</p>
         <div class="row-actions">
-          <button class="btn" id="exportBtn" type="button" ${sets.length ? '' : 'disabled'}>Sicherung herunterladen</button>
+          <button class="btn" id="exportBtn" type="button" ${all.length ? '' : 'disabled'}>Sicherung herunterladen</button>
           <label class="btn">Datei laden<input type="file" id="importFile" accept=".json,application/json" hidden></label>
         </div>
       </section>`;
 
+    const wire = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+    wire('#newSubject', () => openSubjectDialog(''));
+    wire('#editSubject', () => openSubjectDialog(homeSubject));
+    wire('#fillSubject', () => openSubjectDialog(homeSubject));
     app.querySelectorAll('[data-choice]').forEach((btn) => {
       btn.onclick = () => {
         [homeSubject] = choices[Number(btn.dataset.choice)];
@@ -700,7 +774,7 @@
         </div>
         <div class="round-actions">
           <a class="round-btn" href="#/edit/${set.id}" title="Bearbeiten" aria-label="Bearbeiten">${ico('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>')}</a>
-          ${hasCards ? `<button class="round-btn" id="shareBtn" type="button" title="Teilen" aria-label="Teilen">${ico('<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.9l7.6-3.8M8.2 13.1l7.6 3.8"/>')}</button>` : ''}
+          ${hasCards ? `<button class="round-btn" id="shareBtn" type="button" title="Teilen" aria-label="Teilen">${ico('<path d="M13.5 5l7.5 6.5-7.5 6.5v-4C8.5 14 5.5 15.5 3 19c.6-5.8 4-9.5 10.5-10z"/>')}</button>` : ''}
           <a class="round-btn" href="#/edit/${set.id}" title="Karten hinzufügen" aria-label="Karten hinzufügen">${ico('<path d="M12 5v14M5 12h14"/>')}</a>
           ${hasCards ? `<button class="round-btn" id="resetBtn" type="button" title="Lernfortschritt zurücksetzen" aria-label="Lernfortschritt zurücksetzen">${ico('<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/>')}</button>` : ''}
           <button class="round-btn danger" id="deleteSetBtn" type="button" title="Set löschen" aria-label="Set löschen">${ico('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>')}</button>
@@ -778,6 +852,8 @@
   function renderEditor(set) {
     const isNew = !set;
     const backHref = isNew ? '#/' : `#/set/${set.id}`;
+    const subjects = allSubjects();
+    const current = FQ.cleanSubject(set ? set.subject : homeSubject).toLowerCase();
     document.title = `${isNew ? 'Neues Set' : 'Bearbeiten'} · Free Quiz`;
     app.innerHTML = `
       <a class="back" href="${backHref}">‹ ${isNew ? 'Alle Sets' : 'Zurück zum Set'}</a>
@@ -785,10 +861,9 @@
       <label class="field"><span>Titel</span>
         <input id="title" maxlength="120" placeholder="z. B. Englisch Unit 3" value="${esc(set ? set.title : '')}">
       </label>
-      <label class="field"><span>Fach <small class="muted">(freiwillig)</small></span>
-        <input id="subject" maxlength="40" autocomplete="off" list="subjectList" placeholder="z. B. Englisch" value="${esc(set ? set.subject : homeSubject)}">
-      </label>
-      <datalist id="subjectList">${FQ.subjectList(data.sets).map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>
+      ${subjects.length ? `<label class="field"><span>Fach</span>
+        <select id="subject"><option value="">Ohne Fach</option>${subjects.map((s) => `<option value="${esc(s)}" ${s.toLowerCase() === current ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+      </label>` : ''}
       <details class="import" id="importBox" ${isNew ? 'open' : ''}>
         <summary>Vokabeln einfügen</summary>
         <div class="tabs" role="tablist">
@@ -1232,7 +1307,8 @@
         };
       });
 
-      const subject = FQ.matchSubject($('#subject').value, FQ.subjectList(data.sets.filter((s) => s !== set)));
+      const subject = $('#subject') ? $('#subject').value : '';
+      data.settings.subjects = subjects; // ein Fach bleibt, auch wenn sein letztes Set wechselt
       let target = set;
       if (isNew) {
         target = newSet(title, []);
@@ -2377,7 +2453,10 @@
       account.syncedIds = remoteSets.map((s) => s.id);
     }
     data.sets = merge ? FQ.mergeSets(data.sets, remoteSets) : remoteSets;
+    const mine = merge ? data.settings.subjects : [];
+    const theirs = (remote.settings || {}).subjects;
     data.settings = { ...data.settings, ...(remote.settings || {}) };
+    data.settings.subjects = FQ.subjectList([], [...(Array.isArray(theirs) ? theirs : []), ...(Array.isArray(mine) ? mine : [])]);
     account.rev = remote.rev || 0;
     Store.save(data);
     writeAccount();
@@ -2869,7 +2948,7 @@
     // Abmeldezeit festhalten, aber das Abmelden nie länger als 1,5 Sekunden aufhalten
     await Promise.race([trackSession('logout'), new Promise((resolve) => setTimeout(resolve, 1500))]);
     try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* egal */ }
-    if (!blocked) { data.sets = []; Store.save(data); }
+    if (!blocked) { data.sets = []; delete data.settings.subjects; Store.save(data); }
     signedOut('Abgemeldet.');
     if (location.hash === '#/' || location.hash === '') route(); else location.hash = '#/';
   }
