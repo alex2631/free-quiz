@@ -302,6 +302,17 @@ test('Fächer: einmalig, sortiert, bleiben in der Sicherung, werden nicht geteil
   assert.ok(!('subject' in FQ.shareSetData({ title: 'T', subject: 'Bio', cards }).sets[0]));
 });
 
+test('Fachfarben: gespeicherte gilt, sonst feste aus dem Namen, zufällige möglichst unbenutzt', () => {
+  assert.equal(FQ.SUBJECT_COLORS.length, 10);
+  assert.equal(FQ.subjectColor(' Englisch ', { englisch: 3 }), 3);
+  const auto = FQ.subjectColor('Bio', {});
+  assert.ok(auto >= 0 && auto < 10);
+  for (const bad of [null, { bio: 99 }, { bio: 'rot' }, { bio: -1 }]) assert.equal(FQ.subjectColor('BIO', bad), auto);
+  assert.ok(Number.isInteger(FQ.subjectColor('constructor', {})));
+  assert.equal(FQ.randomColor([0, 1, 2, 3, 4, 5, 6, 8, 9]), 7);
+  assert.ok(FQ.randomColor([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) < 10);
+});
+
 test('fileSlug macht aus dem Titel einen Dateinamen', () => {
   assert.equal(FQ.fileSlug('Englisch Unit 3!'), 'englisch-unit-3');
   assert.equal(FQ.fileSlug('Französisch: Übungen'), 'franzoesisch-uebungen');

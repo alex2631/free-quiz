@@ -206,13 +206,28 @@ html:not(.kbd) :focus-visible { outline: none; }
 }
 .chips button:hover { background: var(--hover); color: var(--text); }
 .chips .chip-new { border-style: dashed; color: var(--link); }
-.subject-tools { margin: -0.4rem 0 1rem; }
+.chips button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.chips .has-color, .chips .has-color:hover, .chips .has-color[aria-pressed="true"] { background: var(--c); border-color: var(--c); color: #fff; }
+.chips .has-color:hover { filter: brightness(1.12); }
+.chips button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+.subject-tag { display: inline-block; max-width: 100%; margin-right: 0.3rem; padding: 0.08rem 0.6rem; border-radius: 99px; background: var(--c); color: #fff; font-size: 0.85em; font-weight: 600; overflow-wrap: anywhere; }
+
+/* Farbe des Fachs: weisser Kreis, innen die Farbe */
+.subject-name { display: flex; align-items: flex-end; gap: 0.7rem; margin-bottom: 1.2rem; }
+.subject-name .field { flex: 1; min-width: 0; margin-bottom: 0; }
+.color-btn { flex: none; width: 3rem; height: 3rem; padding: 0; border-radius: 50%; border: 5px solid #fff; background: var(--c); cursor: pointer; box-shadow: 0 0 0 1px var(--border), 0 2px 6px rgba(10, 9, 45, 0.25); transition: transform 0.15s; }
+.color-btn:hover { transform: scale(1.06); }
+.palette { display: grid; grid-template-columns: repeat(5, 2.5rem); justify-content: space-between; gap: 0.7rem; margin: -0.3rem 0 1.2rem; padding: 0.9rem; border-radius: 12px; background: var(--surface-2); }
+.palette[hidden] { display: none; }
+.palette button { width: 2.5rem; height: 2.5rem; padding: 0; border-radius: 50%; border: 3px solid transparent; background: var(--c); background-clip: padding-box; cursor: pointer; }
+.palette button:hover { border-color: var(--border); }
+.palette button[aria-pressed="true"] { border-color: var(--text); }
+.subject-tools { margin: -0.1rem 0 1rem; }
 .pick-sets { margin: 0 0 1.2rem; padding: 0; border: 0; max-height: 14rem; overflow-y: auto; }
 .pick-sets legend { font-weight: 650; margin-bottom: 0.35rem; padding: 0; }
 .pick-sets label { display: flex; align-items: center; gap: 0.7rem; padding: 0.45rem 0.2rem; cursor: pointer; overflow-wrap: anywhere; }
 .pick-sets input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--brand); }
 .pick-sets span { min-width: 0; }
-.chips button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; }
 .tile {

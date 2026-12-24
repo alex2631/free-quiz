@@ -354,15 +354,28 @@
   // Fächer stehen in den Einstellungen (auch leere) und bei den Sets
   const allSubjects = () => FQ.subjectList(data.sets, data.settings.subjects);
 
+  const colorOf = (name) => FQ.subjectColor(name, data.settings.subjectColors);
+  const colorHex = (n) => FQ.SUBJECT_COLORS[n][1];
+  // Fach eines Sets als farbiges Feld, leer wenn es keines hat
+  const subjectTag = (set) => (FQ.cleanSubject(set.subject)
+    ? `<span class="subject-tag" style="--c:${colorHex(colorOf(set.subject))}">${esc(set.subject)}</span> ` : '');
+
   // Neues Fach anlegen oder (mit name) umbenennen, Sets zuordnen und löschen
   function openSubjectDialog(name) {
     const sets = [...data.sets].sort((a, b) => b.updated - a.updated);
+    let color = name ? colorOf(name) : FQ.randomColor(allSubjects().map(colorOf));
     const { form, close } = formModal(`
       <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="subjectTitle" novalidate>
         <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
         <h2 id="subjectTitle">${name ? 'Fach bearbeiten' : 'Neues Fach'}</h2>
-        <label class="field"><span>Name</span>
-          <input name="subject" type="text" maxlength="40" autocomplete="off" placeholder="z. B. Englisch" value="${esc(name)}"></label>
+        <div class="subject-name">
+          <label class="field"><span>Name</span>
+            <input name="subject" type="text" maxlength="40" autocomplete="off" placeholder="z. B. Englisch" value="${esc(name)}"></label>
+          <button class="color-btn" type="button" title="Farbe ändern" aria-expanded="false" aria-controls="subjectPalette"></button>
+        </div>
+        <div class="palette" id="subjectPalette" role="group" aria-label="Farbe" hidden>
+          ${FQ.SUBJECT_COLORS.map(([label, hex], i) => `<button type="button" data-color="${i}" style="--c:${hex}" title="${label}" aria-label="${label}"></button>`).join('')}
+        </div>
         ${sets.length ? `<fieldset class="pick-sets"><legend>Welche Sets gehören dazu?</legend>
           ${sets.map((s, i) => `<label><input type="checkbox" value="${i}" ${name && inSubject(s, name) ? 'checked' : ''}>
             <span>${esc(s.title)}${FQ.cleanSubject(s.subject) && !(name && inSubject(s, name)) ? ` <small class="muted">jetzt in ${esc(s.subject)}</small>` : ''}</span></label>`).join('')}
@@ -381,17 +394,38 @@
       if (others.some((s) => s.toLowerCase() === next.toLowerCase())) throw Object.assign(new Error(`Das Fach „${next}“ gibt es schon.`), { plain: true });
       if (!name && others.length >= 50) throw new Error('Mehr als 50 Fächer gehen nicht.');
       const picked = new Set([...f.querySelectorAll('.pick-sets input:checked')].map((el) => sets[Number(el.value)]));
-      changeSubjects([...others, next], (s) => (picked.has(s) ? next : name && inSubject(s, name) ? '' : null));
+      changeSubjects([...others, next], { [next.toLowerCase()]: color }, (s) => (picked.has(s) ? next : name && inSubject(s, name) ? '' : null));
       homeSubject = next;
       done();
       renderHome();
       toast(name ? 'Gespeichert.' : `Fach „${next}“ angelegt.`);
     });
+    const colorBtn = form.querySelector('.color-btn');
+    const palette = form.querySelector('.palette');
+    const showPalette = (open) => { palette.hidden = !open; colorBtn.setAttribute('aria-expanded', open); };
+    const drawColor = () => {
+      colorBtn.style.setProperty('--c', colorHex(color));
+      colorBtn.setAttribute('aria-label', `Farbe ändern, jetzt ${FQ.SUBJECT_COLORS[color][0]}`);
+      palette.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', i === color));
+    };
+    drawColor();
+    colorBtn.onclick = () => {
+      showPalette(palette.hidden);
+      if (!palette.hidden) palette.children[color].focus();
+    };
+    palette.onclick = (e) => {
+      const b = e.target.closest('[data-color]');
+      if (!b) return;
+      color = Number(b.dataset.color);
+      drawColor();
+      showPalette(false);
+      colorBtn.focus();
+    };
     const remove = form.querySelector('[data-remove]');
     if (remove) remove.onclick = async () => {
       close();
       if (!await confirmDialog({ title: `Fach „${name}“ löschen?`, text: 'Die Sets bleiben erhalten, sie haben danach kein Fach mehr.', confirmLabel: 'Löschen', danger: true })) return;
-      changeSubjects(allSubjects().filter((s) => s !== name), (s) => (inSubject(s, name) ? '' : null));
+      changeSubjects(allSubjects().filter((s) => s !== name), {}, (s) => (inSubject(s, name) ? '' : null));
       homeSubject = null;
       renderHome();
       toast(`Fach „${name}“ gelöscht.`);
@@ -399,8 +433,11 @@
     form.subject.focus();
   }
 
+  // colors: neue Farben (Fach klein geschrieben → Nummer)
   // pick(set) gibt das neue Fach zurück, '' = keines, null = unverändert
-  function changeSubjects(list, pick) {
+  function changeSubjects(list, colors, pick) {
+    // Farben aller Fächer festhalten und die von gelöschten oder umbenannten weglassen
+    const kept = Object.fromEntries(list.map((s) => [s.toLowerCase(), colorOf(s)]));
     // „updated“ muss steigen, damit die Änderung beim Abgleich gewinnt; die Reihenfolge der Sets bleibt
     const now = Date.now();
     [...data.sets].sort((a, b) => a.updated - b.updated).forEach((s, i) => {
@@ -410,6 +447,7 @@
       s.updated = now + i;
     });
     data.settings.subjects = list;
+    data.settings.subjectColors = { ...kept, ...colors };
     save();
   }
 
@@ -428,15 +466,15 @@
         ${all.length ? '<a class="btn primary" href="#/new">+ Neues Set</a>' : ''}
       </div>
       ${all.length || subjects.length ? `<div class="chips" role="group" aria-label="Fach">
-        ${choices.map(([key, label], i) => `<button type="button" data-choice="${i}" aria-pressed="${key === homeSubject}">${esc(label)}</button>`).join('')}
+        ${choices.map(([key, label], i) => `<button type="button" data-choice="${i}" aria-pressed="${key === homeSubject}" ${key ? `class="has-color" style="--c:${colorHex(colorOf(key))}"` : ''}>${esc(label)}</button>`).join('')}
         <button type="button" class="chip-new" id="newSubject">+ Neues Fach</button>
       </div>` : ''}
-      ${homeSubject ? `<p class="subject-tools"><button class="link-btn" type="button" id="editSubject">„${esc(homeSubject)}“ bearbeiten</button></p>` : ''}
+      ${homeSubject && sets.length ? '<p class="subject-tools"><button class="link-btn" type="button" id="editSubject">Fach bearbeiten</button></p>' : ''}
       ${!sets.length && all.length ? `<div class="empty">
           <p class="big">Noch keine Sets in diesem Fach</p>
           <div class="row-actions center">
             <a class="btn primary" href="#/new">+ Neues Set</a>
-            <button class="btn" type="button" id="fillSubject">Vorhandene Sets hinzufügen</button>
+            <button class="btn" type="button" id="editSubject">Fach bearbeiten</button>
           </div>
         </div>` : sets.length ? `<div class="grid">${sets.map((s, i) => setTile(s, i)).join('')}</div>` : `
         <div class="empty">
@@ -465,7 +503,6 @@
     const wire = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     wire('#newSubject', () => openSubjectDialog(''));
     wire('#editSubject', () => openSubjectDialog(homeSubject));
-    wire('#fillSubject', () => openSubjectDialog(homeSubject));
     app.querySelectorAll('[data-choice]').forEach((btn) => {
       btn.onclick = () => {
         [homeSubject] = choices[Number(btn.dataset.choice)];
@@ -501,7 +538,7 @@
     return `<div class="tile-wrap" style="--i:${i}" data-set="${esc(set.id)}">
       <a class="tile" href="#/set/${esc(set.id)}">
         <h3>${esc(set.title)}</h3>
-        <p class="muted">${FQ.cleanSubject(set.subject) ? `${esc(set.subject)} · ` : ''}${plural(st.total, 'Karte', 'Karten')}${st.total - st.known ? ` · <strong class="due">${st.total - st.known} zu lernen</strong>` : ' · alles gelernt ✓'}</p>
+        <p class="muted">${subjectTag(set)}${plural(st.total, 'Karte', 'Karten')}${st.total - st.known ? ` · <strong class="due">${st.total - st.known} zu lernen</strong>` : ' · alles gelernt ✓'}</p>
         ${progressBar(st)}
       </a>
       <button class="tile-del" type="button" title="Set löschen" aria-label="${esc(set.title)} löschen">
@@ -770,7 +807,7 @@
         <div class="set-top">
         <div>
           <h1 class="set-title">${esc(set.title)}</h1>
-          <p class="set-meta">${FQ.cleanSubject(set.subject) ? `${esc(set.subject)} · ` : ''}${plural(set.cards.length, 'Begriff', 'Begriffe')}</p>
+          <p class="set-meta">${subjectTag(set)}${plural(set.cards.length, 'Begriff', 'Begriffe')}</p>
         </div>
         <div class="round-actions">
           <a class="round-btn" href="#/edit/${set.id}" title="Bearbeiten" aria-label="Bearbeiten">${ico('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>')}</a>
@@ -2455,7 +2492,8 @@
     data.sets = merge ? FQ.mergeSets(data.sets, remoteSets) : remoteSets;
     const mine = merge ? data.settings.subjects : [];
     const theirs = (remote.settings || {}).subjects;
-    data.settings = { ...data.settings, ...(remote.settings || {}) };
+    const colors = { ...(merge ? data.settings.subjectColors : {}), ...(remote.settings || {}).subjectColors };
+    data.settings = { ...data.settings, ...(remote.settings || {}), subjectColors: colors };
     data.settings.subjects = FQ.subjectList([], [...(Array.isArray(theirs) ? theirs : []), ...(Array.isArray(mine) ? mine : [])]);
     account.rev = remote.rev || 0;
     Store.save(data);
@@ -2948,7 +2986,7 @@
     // Abmeldezeit festhalten, aber das Abmelden nie länger als 1,5 Sekunden aufhalten
     await Promise.race([trackSession('logout'), new Promise((resolve) => setTimeout(resolve, 1500))]);
     try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* egal */ }
-    if (!blocked) { data.sets = []; delete data.settings.subjects; Store.save(data); }
+    if (!blocked) { data.sets = []; delete data.settings.subjects; delete data.settings.subjectColors; Store.save(data); }
     signedOut('Abgemeldet.');
     if (location.hash === '#/' || location.hash === '') route(); else location.hash = '#/';
   }

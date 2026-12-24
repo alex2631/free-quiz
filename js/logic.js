@@ -550,6 +550,31 @@
   const SUBJECT_MAX = 40;
   const cleanSubject = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, SUBJECT_MAX).trim() : '');
 
+  // Farben für Fächer. Weisse Schrift ist auf allen gut lesbar. Gespeichert wird die Nummer:
+  // Reihenfolge nicht ändern, neue nur hinten anhängen.
+  const SUBJECT_COLORS = [
+    ['Rot', '#d43a3a'], ['Orange', '#c2540a'], ['Ocker', '#946800'], ['Grün', '#1d8040'], ['Türkis', '#0b7f7a'],
+    ['Hellblau', '#1f73c9'], ['Blau', '#4255ff'], ['Violett', '#8a45d6'], ['Pink', '#c93487'], ['Grau', '#667085'],
+  ];
+  const validColor = (n) => Number.isInteger(n) && n >= 0 && n < SUBJECT_COLORS.length;
+
+  // Nummer der Farbe eines Fachs; ohne gespeicherte Farbe immer dieselbe, aus dem Namen berechnet
+  function subjectColor(name, colors) {
+    const key = cleanSubject(name).toLowerCase();
+    if (colors && Object.prototype.hasOwnProperty.call(colors, key) && validColor(colors[key])) return colors[key];
+    let sum = 0;
+    for (const ch of key) sum = (sum * 31 + ch.codePointAt(0)) % 100003;
+    return sum % SUBJECT_COLORS.length;
+  }
+
+  // Zufällige Farbe, möglichst eine, die noch kein Fach hat
+  function randomColor(used = []) {
+    const all = SUBJECT_COLORS.map((c, i) => i);
+    const free = all.filter((i) => !used.includes(i));
+    const from = free.length ? free : all;
+    return from[Math.floor(Math.random() * from.length)];
+  }
+
   // Alle Fächer der Sets, jedes einmal, alphabetisch („englisch“ und „Englisch“ sind dasselbe)
   // extra: gespeicherte Fächer, auch solche ohne Set
   function subjectList(sets, extra = []) {
@@ -604,7 +629,7 @@
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,
     flashRoundDone, flashAllKnown, flashNextRound,
-    mcOptions, mcSession, cleanSubject, subjectList, shareSetData, sameContent, fileSlug, layoutPairs,
+    mcOptions, mcSession, cleanSubject, subjectList, SUBJECT_COLORS, subjectColor, randomColor, shareSetData, sameContent, fileSlug, layoutPairs,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

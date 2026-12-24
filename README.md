@@ -14,7 +14,8 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 
 - **Lernsets** anlegen, bearbeiten, löschen (Papierkorb auf der Kachel oder „Löschen“ in der Set-Übersicht, mit Bestätigung)
 - **Fächer**: auf der Startseite mit „+ Neues Fach“ anlegen und Sets zuordnen, umbenennen oder löschen (Sets bleiben); Knöpfe filtern danach.
-  Gespeichert in `settings.subjects` (auch leere Fächer) und `set.subject`. Beim Teilen wird es nicht mitgeschickt
+  Gespeichert in `settings.subjects` (auch leere Fächer) und `set.subject`.
+  Jedes Fach hat eine von 10 Farben (`SUBJECT_COLORS` in `js/logic.js`), neue Fächer eine zufällige; gespeichert als Nummer in `settings.subjectColors`. Beim Teilen wird es nicht mitgeschickt
 - **Vokabeln einfügen** (Ctrl+V, z. B. nach PowerToys Text Extractor mit Win+Shift+T)
   - erkennt „eine Karte pro Zeile“ (`boss - Chef`, Tabulator, `;`) und „erst alle Begriffe, dann alle Definitionen“
   - Vorschau vor dem Übernehmen: Zeilen verbinden, löschen, einfügen, Begriff/Definition tauschen,
