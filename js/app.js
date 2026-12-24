@@ -348,14 +348,26 @@
 
   // ---------- Startseite ----------
 
+  let homeSubject = null; // gewähltes Fach, null = alle, '' = ohne Fach
+  const inSubject = (set, name) => FQ.cleanSubject(set.subject).toLowerCase() === name.toLowerCase();
+
   function renderHome() {
-    const sets = [...data.sets].sort((a, b) => b.updated - a.updated);
+    const all = [...data.sets].sort((a, b) => b.updated - a.updated);
+    const subjects = FQ.subjectList(all);
+    const without = all.some((s) => inSubject(s, ''));
+    // Das gewählte Fach kann inzwischen leer sein, z. B. nach dem Löschen
+    if (!subjects.length || (homeSubject !== null && !all.some((s) => inSubject(s, homeSubject)))) homeSubject = null;
+    const sets = homeSubject === null ? all : all.filter((s) => inSubject(s, homeSubject));
+    const choices = [[null, 'Alle'], ...subjects.map((s) => [s, s]), ...(without ? [['', 'Ohne Fach']] : [])];
     document.title = 'Free Quiz';
     app.innerHTML = `
       <div class="page-head">
         <h1>Deine Lernsets</h1>
         ${sets.length ? '<a class="btn primary" href="#/new">+ Neues Set</a>' : ''}
       </div>
+      ${subjects.length ? `<div class="chips" role="group" aria-label="Fach">
+        ${choices.map(([key, label], i) => `<button type="button" data-choice="${i}" aria-pressed="${key === homeSubject}">${esc(label)}</button>`).join('')}
+      </div>` : ''}
       ${sets.length ? `<div class="grid">${sets.map((s, i) => setTile(s, i)).join('')}</div>` : `
         <div class="empty">
           <div class="empty-art" aria-hidden="true"><span></span><span></span></div>
@@ -380,9 +392,17 @@
         </div>
       </section>`;
 
+    app.querySelectorAll('[data-choice]').forEach((btn) => {
+      btn.onclick = () => {
+        [homeSubject] = choices[Number(btn.dataset.choice)];
+        renderHome();
+        app.querySelector(`[data-choice="${btn.dataset.choice}"]`).focus();
+      };
+    });
     app.querySelectorAll('.demo-btn').forEach((btn) => {
       btn.onclick = () => {
         const set = newSet('Beispiel: Englisch-Vokabeln', DEMO_PAIRS.map(([term, definition]) => ({ term, definition })));
+        homeSubject = null;
         data.sets.push(set);
         save();
         location.hash = `#/set/${set.id}`;
@@ -407,7 +427,7 @@
     return `<div class="tile-wrap" style="--i:${i}" data-set="${esc(set.id)}">
       <a class="tile" href="#/set/${esc(set.id)}">
         <h3>${esc(set.title)}</h3>
-        <p class="muted">${plural(st.total, 'Karte', 'Karten')}${st.total - st.known ? ` · <strong class="due">${st.total - st.known} zu lernen</strong>` : ' · alles gelernt ✓'}</p>
+        <p class="muted">${FQ.cleanSubject(set.subject) ? `${esc(set.subject)} · ` : ''}${plural(st.total, 'Karte', 'Karten')}${st.total - st.known ? ` · <strong class="due">${st.total - st.known} zu lernen</strong>` : ' · alles gelernt ✓'}</p>
         ${progressBar(st)}
       </a>
       <button class="tile-del" type="button" title="Set löschen" aria-label="${esc(set.title)} löschen">
@@ -521,6 +541,35 @@
     return error;
   }
 
+  const REPORT_REASONS = ['Beleidigend oder verletzend', 'Persönliche Angaben über jemanden', 'Fremdes Material ohne Erlaubnis', 'Werbung oder Spam', 'Etwas anderes'];
+
+  function openReportDialog(link, title) {
+    formModal(`
+      <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="reportTitle" novalidate>
+        <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
+        <h2 id="reportTitle">„${esc(title)}“ melden</h2>
+        <p class="muted">Der Betreiber von Free Quiz schaut sich das Set an. Wer es geteilt hat, erfährt nicht, dass du es gemeldet hast.</p>
+        <label class="field"><span>Was stimmt nicht?</span>
+          <select name="reason"><option value="">Bitte wählen</option>${REPORT_REASONS.map((r) => `<option>${r}</option>`).join('')}</select></label>
+        <label class="field"><span>Genauer <small class="muted">(freiwillig)</small></span><textarea name="more" rows="3" maxlength="800"></textarea></label>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="row-actions">
+          <span class="spacer"></span>
+          <button class="btn" type="button" data-close>Abbrechen</button>
+          <button class="btn primary" type="submit">Melden</button>
+        </div>
+      </form>`, async (f, close) => {
+      const reason = f.reason.value;
+      const more = f.more.value.trim();
+      if (!reason) throw new Error('Bitte wähle aus, was nicht stimmt.');
+      if (reason === REPORT_REASONS[REPORT_REASONS.length - 1] && !more) throw new Error('Bitte schreib kurz, was nicht stimmt.');
+      const { error } = await sb.rpc('report_share', { link, message: `Grund: ${reason}${more ? `\n\n${more}` : ''}` });
+      if (error) throw ticketError(error);
+      close();
+      toast('Danke, das Set ist gemeldet. Die Antwort kommt unter „Mitteilungen“.');
+    }).form.reason.focus();
+  }
+
   // Seite hinter einem geteilten Link
   const SHARE_KEY = 'free-quiz:open-share'; // geöffneter Link, bis man angemeldet ist
   let backendFailed = false;
@@ -570,10 +619,14 @@
           ${shared.own ? '' : `<button class="btn ${have ? '' : 'primary'}" type="button" id="takeShare">${have ? 'Nochmal hinzufügen' : 'Zu meinen Sets hinzufügen'}</button>`}
         </div>
       </section>
-      <ul class="card-list set-cards">${copy.cards.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span></li>`).join('')}</ul>`);
+      <ul class="card-list set-cards">${copy.cards.map((c) => `<li><span class="term">${esc(c.term)}</span><span class="def">${esc(c.definition)}</span></li>`).join('')}</ul>
+      ${shared.own || statsAdmin ? '' : '<p class="report"><button class="link-btn" type="button" id="reportShare">Set melden</button></p>'}`);
+    const report = $('#reportShare');
+    if (report) report.onclick = () => openReportDialog(link, copy.title);
     const take = $('#takeShare');
     if (take) take.onclick = () => {
       const set = { ...newSet(copy.title, copy.cards), from: link };
+      homeSubject = null;
       data.sets.push(set);
       save();
       location.hash = `#/set/${set.id}`;
@@ -617,6 +670,7 @@
     try {
       const json = JSON.parse(await file.text());
       const sets = FQ.sanitizeImport(json, data.sets.map((s) => s.id));
+      homeSubject = null;
       if (!sets.length) throw new Error('Die Datei enthält keine Sets.');
       data.sets.push(...sets);
       save();
@@ -642,7 +696,7 @@
         <div class="set-top">
         <div>
           <h1 class="set-title">${esc(set.title)}</h1>
-          <p class="set-meta">${plural(set.cards.length, 'Begriff', 'Begriffe')}</p>
+          <p class="set-meta">${FQ.cleanSubject(set.subject) ? `${esc(set.subject)} · ` : ''}${plural(set.cards.length, 'Begriff', 'Begriffe')}</p>
         </div>
         <div class="round-actions">
           <a class="round-btn" href="#/edit/${set.id}" title="Bearbeiten" aria-label="Bearbeiten">${ico('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>')}</a>
@@ -731,6 +785,10 @@
       <label class="field"><span>Titel</span>
         <input id="title" maxlength="120" placeholder="z. B. Englisch Unit 3" value="${esc(set ? set.title : '')}">
       </label>
+      <label class="field"><span>Fach <small class="muted">(freiwillig)</small></span>
+        <input id="subject" maxlength="40" autocomplete="off" list="subjectList" placeholder="z. B. Englisch" value="${esc(set ? set.subject : homeSubject)}">
+      </label>
+      <datalist id="subjectList">${FQ.subjectList(data.sets).map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>
       <details class="import" id="importBox" ${isNew ? 'open' : ''}>
         <summary>Vokabeln einfügen</summary>
         <div class="tabs" role="tablist">
@@ -1174,12 +1232,15 @@
         };
       });
 
+      const subject = FQ.matchSubject($('#subject').value, FQ.subjectList(data.sets.filter((s) => s !== set)));
       let target = set;
       if (isNew) {
         target = newSet(title, []);
         data.sets.push(target);
       }
       target.title = title;
+      if (subject) target.subject = subject; else delete target.subject;
+      if (homeSubject !== null && !inSubject(target, homeSubject)) homeSubject = null; // sonst wäre das Set auf der Startseite versteckt
       target.cards = cards;
       touch(target);
       toast('Gespeichert.');
@@ -2224,7 +2285,9 @@
           Deine Daten bleiben während der Sperre gespeichert. Auskunft oder Löschung kannst du auch dann verlangen, mit einem Ticket oder unter ${email}.</p>
         <p><strong>Mitteilungen und Tickets:</strong> Wenn du ein Ticket schreibst, speichern wir Thema, Nachrichten und Zeitpunkt zusammen mit deinem Konto, auch bei
           Mitteilungen, die wir dir schicken. Lesen können das nur du und der Betreiber, der dabei deinen Namen sieht und dein Profil öffnen kann. Erledigte Tickets werden nach 90 Tagen
-          gelöscht, offene nach einem Jahr ohne neue Nachricht und alle sofort, wenn das Konto gelöscht wird.</p>
+          gelöscht, offene nach einem Jahr ohne neue Nachricht und alle sofort, wenn das Konto gelöscht wird.
+          Meldest du ein geteiltes Set, speichern wir im Ticket auch den Link und wer das Set geteilt hat. Der Betreiber kann es sich dann ansehen.
+          Diese Person erfährt nicht, wer sie gemeldet hat.</p>
         <p><strong>E-Mails:</strong> Für die Bestätigung deiner E-Mail-Adresse und für „Passwort vergessen“ schicken wir dir eine E-Mail.
           Den Versand übernimmt <strong>Resend</strong> (USA) über Server in Irland. Resend erhält dafür deine E-Mail-Adresse und den Inhalt
           der E-Mail und kann diese Angaben auch in den USA speichern. Ob du die E-Mail öffnest oder einen Link anklickst, lassen wir nicht messen.
@@ -2386,6 +2449,7 @@
   function signedOut(message) {
     const wasBlocked = account && account.blocked;
     account = null;
+    homeSubject = null;
     statsAdmin = false;
     setInbox(0);
     if (onStatsPage() || onInboxPage() || (wasBlocked && !onPrivacyPage())) location.hash = '#/';
@@ -2998,6 +3062,11 @@
     const known = {
       ticket_limit: 'Du hast schon 3 offene Tickets. Schreib in einem davon weiter oder markiere eines als erledigt.',
       message_limit: 'Du hast in der letzten Stunde sehr viel geschrieben. Bitte warte etwas.',
+      report_limit: 'Du hast schon 5 offene Meldungen. Warte bitte, bis sie bearbeitet sind.',
+      already_reported: 'Du hast dieses Set schon gemeldet. Die Antwort kommt unter „Mitteilungen“.',
+      share_missing: 'Dieses Set wird nicht mehr geteilt.',
+      own_share: 'Das ist dein eigenes Set.',
+      account_blocked: 'Dein Konto ist gesperrt.',
       ticket_closed: 'Dieses Ticket ist schon erledigt.',
       ticket_missing: 'Dieses Ticket gibt es nicht mehr.',
       admin_no_ticket: 'Als Betreiber bekommst du die Tickets selbst. Eine Mitteilung schickst du über das Profil einer Person.',
@@ -3084,6 +3153,15 @@
     };
   }
 
+  // Bei einer Meldung sieht der Betreiber, um welches Set es geht und wer es geteilt hat
+  function reportBox(s) {
+    return `<div class="report-box">
+      <p>Geteilt von ${s.owner ? `<a href="#/statistik/${esc(s.owner)}">${esc(s.name)}</a>${s.blocked ? ' <span class="pill news-pill">gesperrt</span>' : ''}` : 'einem gelöschten Konto'}</p>
+      ${s.active && !s.blocked ? `<a class="btn" href="#/s/${esc(s.link)}">Set ansehen</a>`
+    : `<p class="muted small">${s.blocked ? 'Das Set lässt sich nicht ansehen, solange das Konto gesperrt ist.' : 'Das Set wird nicht mehr geteilt.'}</p>`}
+    </div>`;
+  }
+
   function renderTicket(id, page) {
     page('<h1 id="ticketTitle">Ticket</h1><div id="ticketHead"></div><ol id="ticketMessages" class="messages"><li class="muted">Wird geladen …</li></ol><div id="ticketEnd"></div>');
     const box = $('#ticketMessages');
@@ -3107,7 +3185,8 @@
       document.title = `${t.subject} · Free Quiz`;
       $('#ticketTitle').textContent = t.subject;
       if (t.admin) statsNames.set(t.user, t.name);
-      $('#ticketHead').innerHTML = t.admin ? `<p class="ticket-user">${t.by_admin ? 'An' : 'Von'} <a href="#/statistik/${esc(t.user)}">${esc(t.name)}</a>${t.blocked ? ' <span class="pill news-pill">gesperrt</span>' : ''}</p>` : '';
+      if (t.share && t.share.owner) statsNames.set(t.share.owner, t.share.name);
+      $('#ticketHead').innerHTML = t.admin ? `<p class="ticket-user">${t.by_admin ? 'An' : t.share ? 'Gemeldet von' : 'Von'} <a href="#/statistik/${esc(t.user)}">${esc(t.name)}</a>${t.blocked ? ' <span class="pill news-pill">gesperrt</span>' : ''}</p>${t.share ? reportBox(t.share) : ''}` : '';
       box.innerHTML = t.messages.map((m) => `<li class="${m.admin === t.admin ? 'mine' : ''}">
         <span class="muted small">${m.admin === t.admin ? 'Du' : m.admin ? 'Free Quiz' : esc(t.name)} · ${ticketTime(m.at)}</span><p>${esc(m.body)}</p></li>`).join('');
       checkInbox();

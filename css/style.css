@@ -199,6 +199,14 @@ html:not(.kbd) :focus-visible { outline: none; }
 
 /* ---------- Startseite ---------- */
 
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.1rem; }
+.chips button {
+  max-width: 100%; padding: 0.45rem 1rem; border-radius: 99px; border: 1px solid var(--border); background: none; cursor: pointer;
+  font: inherit; font-weight: 600; color: var(--muted); overflow-wrap: anywhere;
+}
+.chips button:hover { background: var(--hover); color: var(--text); }
+.chips button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 1rem; }
 .tile {
   display: block; padding: 1.2rem; border-radius: var(--radius);
@@ -812,6 +820,11 @@ mark.todo { background: color-mix(in srgb, var(--learn) 30%, transparent); color
 .messages li { max-width: 85%; justify-self: start; padding: 0.7rem 1rem; border-radius: 14px; background: var(--tile); }
 .messages li.mine { justify-self: end; background: var(--brand-soft); }
 .messages p { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#reportTitle { overflow-wrap: anywhere; padding-right: 1.6rem; }
+.auth-modal .field select { width: 100%; padding: 0.7rem 0.9rem; }
+.report { margin: 1.5rem 0 0; }
+.report-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; padding: 0.8rem 1.1rem; border: 1px solid var(--border); border-radius: 12px; overflow-wrap: anywhere; }
+.report-box p { margin: 0; }
 #ticketTitle { overflow-wrap: anywhere; }
 .ticket-form { max-width: 640px; }
 .ticket-form textarea { width: 100%; padding: 0.7rem 0.9rem; resize: vertical; }
@@ -828,6 +841,7 @@ mark.todo { background: color-mix(in srgb, var(--learn) 30%, transparent); color
 .auth-modal .muted + .field { margin-top: 1rem; }
 .block-reason { margin-bottom: 0.8rem !important; overflow-wrap: anywhere; }
 .auth-modal .field small { display: block; margin-top: 0.3rem; }
+.field span small, .auth-modal .field span small { display: inline; font-weight: 400; }
 .auth-modal .btn.wide { width: 100%; margin-top: 0.3rem; }
 .modal-x {
   position: absolute; top: 0.6rem; right: 0.6rem; width: 2.2rem; height: 2.2rem; border-radius: 50%;

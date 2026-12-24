@@ -13,6 +13,7 @@ wiederherstellen oder auf ein anderes Gerät übertragen kannst.
 ## Funktionen
 
 - **Lernsets** anlegen, bearbeiten, löschen (Papierkorb auf der Kachel oder „Löschen“ in der Set-Übersicht, mit Bestätigung)
+- **Fächer**: jedes Set kann ein Fach haben (`set.subject`, höchstens 40 Zeichen); auf der Startseite filtern Knöpfe danach. Beim Teilen wird es nicht mitgeschickt
 - **Vokabeln einfügen** (Ctrl+V, z. B. nach PowerToys Text Extractor mit Win+Shift+T)
   - erkennt „eine Karte pro Zeile“ (`boss - Chef`, Tabulator, `;`) und „erst alle Begriffe, dann alle Definitionen“
   - Vorschau vor dem Übernehmen: Zeilen verbinden, löschen, einfügen, Begriff/Definition tauschen,
@@ -139,6 +140,8 @@ Eigene Statistik:
   Gesperrte bleiben angemeldet, sehen aber nur die Sperrseite, ihre Mitteilungen und den Datenschutz
 - Mitteilungen und Tickets (`#/mitteilungen`, Glocke im Kontomenü): Tabellen `private.tickets` und `private.ticket_messages`,
   Funktionen `ticket_new`, `ticket_list`, `ticket_read`, `ticket_reply`, `ticket_close`, `admin_send_message(account, topic, message)`.
+  „Set melden“ auf der Seite eines geteilten Links: `report_share(link, message)` legt ein Ticket mit `share_id` und `share_owner` an
+  (nur für den Betreiber sichtbar; höchstens 5 offene Meldungen pro Konto, zählen nicht zu den Tickets).
   `my_inbox()` liefert jede Minute die Zahl der ungelesenen Tickets und eine eigene Sperre. Höchstens 3 offene Tickets und 20 Nachrichten
   pro Stunde und Konto; pg_cron (`purge-tickets`) löscht Erledigtes nach 90 Tagen, Offenes nach einem Jahr ohne neue Nachricht
 - Konto freischalten: `insert into private.stats_admins select id from auth.users where email = '...';`

@@ -288,6 +288,21 @@ test('shareSetData verschickt nur Begriffe und Definitionen, ohne Fortschritt', 
   loaded.cards.forEach((c) => { assert.equal(c.progress, null); assert.ok(!('flash' in c)); });
 });
 
+test('Fächer: einmalig, sortiert, bleiben in der Sicherung, werden nicht geteilt', () => {
+  const sets = [{ subject: 'Englisch' }, { subject: ' englisch ' }, { subject: 'Bio' }, { subject: '' }, {}, { subject: 5 }];
+  assert.deepEqual(FQ.subjectList(sets), ['Bio', 'Englisch']);
+  assert.deepEqual(FQ.subjectList(null), []);
+  assert.equal(FQ.matchSubject('  ENGLISCH ', ['Bio', 'Englisch']), 'Englisch');
+  assert.equal(FQ.matchSubject(' Alte   Geschichte ', ['Bio']), 'Alte Geschichte');
+  assert.equal(FQ.matchSubject('  ', ['Bio']), '');
+  assert.equal(FQ.cleanSubject('x'.repeat(100)).length, 40);
+  const cards = [{ term: 'a', definition: 'b' }];
+  const [a, b, c] = FQ.sanitizeImport({ sets: [{ subject: ' Bio ', cards }, { subject: { x: 1 }, cards }, { cards }] });
+  assert.equal(a.subject, 'Bio');
+  assert.ok(!('subject' in b) && !('subject' in c));
+  assert.ok(!('subject' in FQ.shareSetData({ title: 'T', subject: 'Bio', cards }).sets[0]));
+});
+
 test('fileSlug macht aus dem Titel einen Dateinamen', () => {
   assert.equal(FQ.fileSlug('Englisch Unit 3!'), 'englisch-unit-3');
   assert.equal(FQ.fileSlug('Französisch: Übungen'), 'franzoesisch-uebungen');

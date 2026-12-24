@@ -546,6 +546,26 @@
 
   const ID_RE = /^[a-z0-9]{4,40}$/i;
 
+  // Fach eines Sets: kurzer Text oder leer
+  const SUBJECT_MAX = 40;
+  const cleanSubject = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, SUBJECT_MAX).trim() : '');
+
+  // Alle Fächer der Sets, jedes einmal, alphabetisch („englisch“ und „Englisch“ sind dasselbe)
+  function subjectList(sets) {
+    const byKey = new Map();
+    for (const s of sets || []) {
+      const name = cleanSubject(s && s.subject);
+      if (name && !byKey.has(name.toLowerCase())) byKey.set(name.toLowerCase(), name);
+    }
+    return [...byKey.values()].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
+  }
+
+  // Eingetipptes Fach; gibt es das schon, dessen Schreibweise nehmen
+  function matchSubject(input, subjects) {
+    const name = cleanSubject(input);
+    return subjects.find((s) => s.toLowerCase() === name.toLowerCase()) || name;
+  }
+
   function sanitizeImport(json, existingIds = []) {
     const list = Array.isArray(json) ? json : json && Array.isArray(json.sets) ? json.sets : null;
     if (!list) throw new Error('Diese Datei ist keine Free-Quiz-Sicherung.');
@@ -572,6 +592,7 @@
         return {
           id,
           title,
+          ...(cleanSubject(s.subject) ? { subject: cleanSubject(s.subject) } : {}),
           cards,
           created: Number(s.created) || Date.now(),
           updated: Number(s.updated) || Date.now(),
@@ -588,7 +609,7 @@
     insertLine, swapPair, shiftBoundary, pairsToCards,
     flashCounts, flashSession, flashCurrent, flashMark, flashUndo,
     flashRoundDone, flashAllKnown, flashNextRound,
-    mcOptions, mcSession, shareSetData, sameContent, fileSlug, layoutPairs,
+    mcOptions, mcSession, cleanSubject, subjectList, matchSubject, shareSetData, sameContent, fileSlug, layoutPairs,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
