@@ -929,7 +929,7 @@
         <div class="tab-pane" data-pane="pdf" hidden>
           <p class="muted small">PDF mit einer Vokabelliste auswählen, z. B. ein Arbeitsblatt. Free Quiz liest den Text
             direkt auf deinem Gerät, nichts wird hochgeladen. Begriffe links und Definitionen rechts werden automatisch zugeordnet.</p>
-          <p class="muted small"><strong>Von Quizlet:</strong> Speichere das Set dort als PDF und wähle es hier aus. <a href="#/anleitung" target="_blank" rel="noopener">Anleitung mit Bildern</a></p>
+          <p class="muted quizlet-hint"><strong>Von Quizlet:</strong> Speichere das Set dort als PDF und wähle es hier aus. <a href="#/anleitung" target="_blank" rel="noopener">Anleitung mit Bildern</a></p>
           <label class="drop-zone" id="dropZone">
             <input type="file" id="pdfFile" accept="application/pdf,.pdf" multiple hidden>
             <span class="drop-icon" aria-hidden="true"></span>
@@ -2338,7 +2338,7 @@
     ['PDF speichern', 'Klicke rechts oben über der Liste auf den <strong>Doppelpfeil (1)</strong> und dann auf <strong>Speichern (2)</strong>. So sieht es in Firefox aus. In Chrome und Edge klickst du stattdessen direkt auf das Symbol zum Herunterladen oder Speichern.',
       [880, 402], 'PDF-Ansicht, der Doppelpfeil und „Speichern“ sind rot eingekreist'],
     ['In Free Quiz den Tab „PDF“ öffnen', 'Klicke in Free Quiz auf <a href="#/new"><strong>+ Neues Set</strong></a>, dann auf den Tab <strong>PDF (1)</strong> und auf <strong>PDF auswählen (2)</strong>.',
-      [875, 860], 'Neues Lernset in Free Quiz, der Tab „PDF“ und „PDF auswählen“ sind rot eingekreist'],
+      [968, 782], 'Neues Lernset in Free Quiz, der Tab „PDF“ und „PDF auswählen“ sind rot eingekreist'],
     ['Datei auswählen', 'Wähle das <strong>gespeicherte PDF (1)</strong>, meistens liegt es in den Downloads und heisst „document.pdf“. Klicke auf <strong>Öffnen (2)</strong>.',
       [1188, 762], 'Dateifenster, das PDF und „Öffnen“ sind rot eingekreist, andere Dateien sind unkenntlich gemacht'],
     ['Prüfen und speichern', 'Den Titel setzt Free Quiz selbst ein. Schau in der Vorschau, ob Begriff und Definition zusammenpassen, und klicke auf <strong>Karten übernehmen (1)</strong>. Zum Schluss klickst du auf <strong>Speichern (2)</strong>.',
