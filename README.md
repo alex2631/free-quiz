@@ -136,10 +136,14 @@ Eigene Statistik:
 - Seite `#/statistik` (Menüpunkt im Kontomenü) nur für Konten in `private.stats_admins`; `get_stats(days)` prüft das in der Datenbank
 - Profil `#/statistik/<Konto-ID>` (Klick auf einen Namen): `get_account_stats(account)` liefert nur, was mit Zustimmung erfasst wurde
 - Konto sperren und löschen (Knöpfe im Profil, nur für Konten in `private.stats_admins`; Betreiber-Konten sind geschützt):
-  `admin_block_account(account, reason)`, `admin_unblock_account`, `admin_delete_account(account, email)`, `admin_find_account(email)`.
+  `admin_block_account(account, reason, block_ip)`, `admin_unblock_account`, `admin_delete_account(account, email)`, `admin_find_account(email)`.
   Sperren stehen in `private.account_blocks`. `not_blocked()` verweigert Gesperrten in der Datenbank das Laden, Speichern und Teilen;
   ihre geteilten Links gehen solange nicht. Anmelden geht noch, damit die App den Grund zeigen kann (`my_block()`).
   Gesperrte bleiben angemeldet, sehen aber nur die Sperrseite, ihre Mitteilungen und den Datenschutz
+- IP-Sperre (Häkchen beim Sperren): `private.ip_blocks`, 30 Tage (pg_cron `purge-ip-blocks`), verhindert nur neue Konten.
+  Die IP kommt aus der letzten Anmeldung in `auth.sessions`; bei IPv6 gilt das /64-Netz. Geprüft wird in `hook_before_user_created`.
+  Der Hook muss in Supabase eingeschaltet sein: Authentication → Auth Hooks → Before User Created → Postgres, Schema `public`.
+  Liste und Aufheben: `admin_ip_blocks()`, `admin_lift_ip_block(block)`
 - Mitteilungen und Tickets (`#/mitteilungen`, Glocke im Kontomenü): Tabellen `private.tickets` und `private.ticket_messages`,
   Funktionen `ticket_new`, `ticket_list`, `ticket_read`, `ticket_reply`, `ticket_close`, `admin_send_message(account, topic, message)`.
   „Set melden“ auf der Seite eines geteilten Links: `report_share(link, message)` legt ein Ticket mit `share_id` und `share_owner` an

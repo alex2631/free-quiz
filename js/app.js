@@ -2393,8 +2393,10 @@
           von Supabase über jsDelivr geladen (siehe Abschnitt 4). Du kannst dein Konto jederzeit im Konto-Menü löschen;
           dabei werden alle Daten im Konto endgültig entfernt.</p>
         <p><strong>Sperren und Löschen durch den Betreiber:</strong> Bei Missbrauch, zum Beispiel beleidigenden Inhalten in geteilten Sets, kann der Betreiber
-          ein Konto sperren oder löschen. Dafür kann er ein Konto über die E-Mail-Adresse suchen und sieht Name, E-Mail-Adresse und seit wann es das Konto gibt,
+          ein Konto sperren oder löschen. Dafür kann er ein Konto über die E-Mail-Adresse suchen und sieht Name, E-Mail-Adresse, seit wann es das Konto gibt und, solange du angemeldet bist, die zuletzt benutzte IP-Adresse,
           auch wenn du Statistik nicht erlaubt hast. Bei einer Sperre speichern wir den Grund und das Datum, bis sie aufgehoben oder das Konto gelöscht wird; den Grund zeigen wir dir in der App.
+          Zusätzlich kann der Betreiber verhindern, dass vom selben Internetanschluss neue Konten erstellt werden. Dann speichern wir die IP-Adresse (bei IPv6 den vorderen Teil) und den Namen des Kontos
+          höchstens 30 Tage, auch wenn das Konto vorher gelöscht wird. Solange so eine Sperre gilt, prüfen wir bei jeder Registrierung die IP-Adresse; andere IP-Adressen speichern wir dabei nicht.
           Deine Daten bleiben während der Sperre gespeichert. Auskunft oder Löschung kannst du auch dann verlangen, mit einem Ticket oder unter ${email}.</p>
         <p><strong>Mitteilungen und Tickets:</strong> Wenn du ein Ticket schreibst, speichern wir Thema, Nachrichten und Zeitpunkt zusammen mit deinem Konto, auch bei
           Mitteilungen, die wir dir schicken. Lesen können das nur du und der Betreiber, der dabei deinen Namen sieht und dein Profil öffnen kann. Erledigte Tickets werden nach 90 Tagen
@@ -2456,6 +2458,7 @@
   function authMessage(err) {
     if (err && err.plain) return err.message; // schon fertig auf Deutsch, z. B. mit frei geschriebenem Grund
     const m = String((err && (err.code || err.message)) || '').toLowerCase();
+    if (/signup_ip_blocked/.test(String((err && err.message) || ''))) return 'Von diesem Internetanschluss kann man im Moment kein neues Konto erstellen. Hast du schon ein Konto, kannst du dich normal anmelden.';
     if (m.includes('captcha_load')) return 'Der Bot-Schutz konnte nicht geladen werden. Prüfe deine Verbindung oder deinen Werbeblocker.';
     if (m.includes('captcha_rejected')) return `Cloudflare konnte nicht bestätigen, dass du ein Mensch bist (Code ${m.split(':')[1]}). Lade die Seite neu oder nimm einen anderen Browser.`;
     if (m.includes('captcha_failed')) return 'Der Server hat die Bot-Prüfung nicht angenommen. Versuch es nochmal. Klappt es weiterhin nicht, liegt es an uns und nicht an dir.';
@@ -3398,11 +3401,11 @@
       let st = null;
       busy = true;
       try {
-        const [res, extra] = await Promise.all(accountId
+        const [res, extra, ips] = await Promise.all(accountId
           ? [sb.rpc('get_account_stats', { account: accountId }), sb.rpc('admin_account', { account: accountId })]
-          : [sb.rpc('get_stats', { days: wanted }), sb.rpc('admin_blocked_accounts')]);
-        if (!res.error && !extra.error) {
-          if (!accountId) st = { ...res.data, blocked: extra.data };
+          : [sb.rpc('get_stats', { days: wanted }), sb.rpc('admin_blocked_accounts'), sb.rpc('admin_ip_blocks')]);
+        if (!res.error && !extra.error && !(ips && ips.error)) {
+          if (!accountId) st = { ...res.data, blocked: extra.data, ips: ips.data };
           else st = extra.data ? { stats: res.data, info: extra.data } : 'none';
         }
       } catch (e) { /* wie ein Fehler vom Server */ }
@@ -3522,21 +3525,28 @@
     if (m.includes('admin_protected')) return new Error('Betreiber-Konten können nicht gesperrt oder gelöscht werden.');
     if (m.includes('account_missing')) return new Error('Dieses Konto gibt es nicht mehr.');
     if (m.includes('email_mismatch')) return new Error('Die E-Mail-Adresse stimmt nicht mit diesem Konto überein.');
+    if (m.includes('no_ip')) return new Error('Die IP ist nicht bekannt, weil die Person gerade nirgends angemeldet ist. Entferne das Häkchen und sperre nur das Konto.');
     if (m.includes('bad_reason')) return new Error('Bitte einen Grund mit 3 bis 300 Zeichen eingeben.');
     return error;
   }
+
+  const longDate = (t) => new Date(t).toLocaleDateString('de-CH', { ...ZURICH, day: 'numeric', month: 'long', year: 'numeric' });
 
   function openBlockDialog(info, done) {
     const { form } = formModal(`
       <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="banTitle" novalidate>
         <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
         <div class="modal-icon" aria-hidden="true">🔒</div>
-        <h2 id="banTitle">${info.block ? 'Grund ändern' : `${esc(info.name)} sperren?`}</h2>
+        <h2 id="banTitle">${info.block ? 'Sperre ändern' : `${esc(info.name)} sperren?`}</h2>
         ${info.block ? '' : `<p class="muted">Die Person kommt nicht mehr an ihr Konto, und ihre geteilten Links gehen nicht mehr.
           Ihre Daten bleiben erhalten. Du kannst die Sperre jederzeit aufheben.</p>`}
         <label class="field"><span>Grund</span>
           <textarea name="reason" rows="3" maxlength="300" placeholder="z. B. Beleidigende Inhalte in geteilten Sets">${esc(info.block ? info.block.reason : '')}</textarea>
           <small class="muted">Die Person sieht diesen Text.</small></label>
+        <label class="check-row"><input type="checkbox" name="blockIp" ${info.ip_block ? 'checked' : ''} ${info.ip || info.ip_block ? '' : 'disabled'}>
+          <span>Auch neue Konten von dieser IP verhindern
+            <small class="muted">${info.ip || info.ip_block ? `IP ${esc(info.ip_block ? info.ip_block.ip : info.ip)}, ${info.ip_block ? `gesperrt bis ${longDate(info.ip_block.until)}` : 'gilt 30 Tage'}. Trifft alle am selben Anschluss, zum Beispiel im Schul-WLAN. Wer schon ein Konto hat, kann sich weiter anmelden.`
+    : 'Die IP ist nicht bekannt, weil die Person gerade nirgends angemeldet ist.'}</small></span></label>
         <p class="form-error" role="alert" hidden></p>
         <div class="row-actions">
           <span class="spacer"></span>
@@ -3546,10 +3556,10 @@
       </form>`, async (f, close) => {
       const reason = f.reason.value.trim();
       if (reason.length < 3) throw new Error('Bitte einen Grund eingeben.');
-      const { error } = await sb.rpc('admin_block_account', { account: info.id, reason });
+      const { error } = await sb.rpc('admin_block_account', { account: info.id, reason, block_ip: f.blockIp.checked });
       if (error) throw adminError(error);
       close();
-      toast(info.block ? 'Grund gespeichert.' : `${info.name} ist gesperrt.`);
+      toast(info.block ? 'Sperre gespeichert.' : `${info.name} ist gesperrt.`);
       done();
     });
     form.reason.focus();
@@ -3605,12 +3615,15 @@
 
   // Sperren und Löschen auf der Profilseite
   function accountTools(info) {
-    if (info.admin) return '<p class="muted small">Betreiber-Konto: kann hier nicht gesperrt oder gelöscht werden.</p>';
-    return `${info.block ? `<div class="block-note"><strong>🔒 Gesperrt seit ${new Date(info.block.at).toLocaleDateString('de-CH', { ...ZURICH, day: 'numeric', month: 'long', year: 'numeric' })}</strong>
-        <span>Grund: ${esc(info.block.reason)}</span></div>` : ''}
+    const ip = `<p class="muted">${info.ip ? `IP-Adresse: <strong class="ip">${esc(info.ip)}</strong>${info.ip_others ? ` · auch bei ${plural(info.ip_others, 'anderen Konto', 'anderen Konten')}` : ''}`
+      : 'IP-Adresse: nicht bekannt, gerade nirgends angemeldet'}</p>`;
+    if (info.admin) return `${ip}<p class="muted small">Betreiber-Konto: kann hier nicht gesperrt oder gelöscht werden.</p>`;
+    return `${ip}${info.block ? `<div class="block-note"><strong>🔒 Gesperrt seit ${new Date(info.block.at).toLocaleDateString('de-CH', { ...ZURICH, day: 'numeric', month: 'long', year: 'numeric' })}</strong>
+        <span>Grund: ${esc(info.block.reason)}</span>
+        ${info.ip_block ? `<span>Neue Konten von IP ${esc(info.ip_block.ip)} sind bis ${longDate(info.ip_block.until)} gesperrt.</span>` : ''}</div>` : ''}
       <div class="row-actions account-tools">
         <button class="btn" type="button" data-tool="message">Mitteilung schicken</button>
-        ${info.block ? '<button class="btn" type="button" data-tool="unblock">Sperre aufheben</button><button class="btn" type="button" data-tool="block">Grund ändern</button>'
+        ${info.block ? '<button class="btn" type="button" data-tool="unblock">Sperre aufheben</button><button class="btn" type="button" data-tool="block">Sperre ändern</button>'
     : '<button class="btn" type="button" data-tool="block">Konto sperren</button>'}
         <button class="btn danger" type="button" data-tool="delete">Konto löschen</button>
       </div>`;
@@ -3622,7 +3635,7 @@
         if (b.dataset.tool === 'message') return openMessageDialog(info);
         if (b.dataset.tool === 'block') return openBlockDialog(info, reload);
         if (b.dataset.tool === 'delete') return openAdminDeleteDialog(info);
-        const ok = await confirmDialog({ title: 'Sperre aufheben?', text: `${info.name} kann sich danach wieder anmelden und hat alle Sets wieder.`, confirmLabel: 'Aufheben' });
+        const ok = await confirmDialog({ title: 'Sperre aufheben?', text: `${info.name} kann sich danach wieder anmelden und hat alle Sets wieder.${info.ip_block ? ' Auch die IP-Sperre endet.' : ''}`, confirmLabel: 'Aufheben' });
         if (!ok) return;
         let res;
         try { res = await sb.rpc('admin_unblock_account', { account: info.id }); } catch (e) { res = { error: e }; }
@@ -3742,11 +3755,30 @@
           <thead><tr><th>Name</th><th>Grund</th></tr></thead>
           <tbody>${st.blocked.map((a) => `<tr><td>${profileLink(a)}</td><td>${esc(a.reason)}</td></tr>`).join('')}</tbody></table></div>
       </section>` : ''}
+      ${(st.ips || []).length ? `<section class="stat-box">
+        <h2>Gesperrte IP-Adressen</h2>
+        <p class="muted small">Von hier kann sich niemand neu registrieren. Die Sperre endet nach 30 Tagen von selbst.</p>
+        <div class="stat-table blocked"><table>
+          <thead><tr><th>IP</th><th>Konto</th><th>Bis</th><th></th></tr></thead>
+          <tbody>${st.ips.map((b) => `<tr><td>${esc(b.ip)}</td><td>${profileLink({ id: b.account, name: b.name })}${b.account ? '' : ' (gelöscht)'}</td><td>${new Date(b.until).toLocaleDateString('de-CH', { ...ZURICH, day: '2-digit', month: '2-digit' })}</td>
+            <td><button class="link-btn" type="button" data-lift="${Number(b.id)}">Aufheben</button></td></tr>`).join('')}</tbody></table></div>
+      </section>` : ''}
       <p class="muted small">Gezählt wird nur, wer „Statistik“ erlaubt hat. Ein Besucher ist ein Browser pro Tag: Wer an drei Tagen kommt, zählt als drei Besuche.
         Deine eigenen Besuche mit diesem Konto zählen nicht mit.</p>`;
 
     const more = body.querySelector('[data-more]');
     if (more) more.onclick = () => { statsAllSessions = true; drawStats(body, st); };
+    body.querySelectorAll('[data-lift]').forEach((b) => {
+      b.onclick = async () => {
+        const ok = await confirmDialog({ title: 'IP-Sperre aufheben?', text: 'Von diesem Anschluss kann man sich danach wieder neu registrieren. Ein gesperrtes Konto bleibt gesperrt.', confirmLabel: 'Aufheben' });
+        if (!ok) return;
+        let res;
+        try { res = await sb.rpc('admin_lift_ip_block', { block: Number(b.dataset.lift) }); } catch (e) { res = { error: e }; }
+        if (res.error) return toast(authMessage(adminError(res.error)));
+        toast('IP-Sperre aufgehoben.');
+        drawStats(body, { ...st, ips: st.ips.filter((x) => String(x.id) !== b.dataset.lift) });
+      };
+    });
 
     wireChart(body.querySelector('.vchart'), items);
   }
