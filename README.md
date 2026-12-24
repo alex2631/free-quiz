@@ -94,6 +94,8 @@ Die Bibliothek `@supabase/supabase-js` wird beim Start von jsDelivr geladen.
 - E-Mails (Bestätigung, neues Passwort) verschickt Resend über SMTP, Absender `noreply@nostec.site`.
   Die Texte liegen in `emails/` und sind von Hand in Supabase eingetragen (Authentication → Emails): bei Änderungen beides anpassen.
   Limits: 60 pro Stunde (Supabase), 100 pro Tag und 3000 pro Monat (Resend, gratis). Der Schlüssel steht nur in Supabase, nie im Code.
+- Der Passwort-Link führt auf `#/passwort/<Schlüssel>` und wird erst beim Speichern eingelöst (`verifyOtp`).
+  So geht er in jedem Browser und lässt sich mehrmals öffnen.
 - Sets, Fortschritt und Einstellungen werden nach jeder Änderung automatisch ins Konto gespeichert;
   beim Anmelden werden die Sets vom Gerät mit denen im Konto zusammengeführt (neuere Fassung gewinnt)
 - Konflikte zwischen zwei Geräten werden zusammengeführt; ohne Verbindung wird später nachgeholt

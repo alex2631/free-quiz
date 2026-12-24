@@ -7,10 +7,10 @@
       <tr><td style="padding:28px;">
         <p style="margin:0 0 20px;font-size:20px;font-weight:bold;color:#4255ff;">Free Quiz</p>
         <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;">Neues Passwort setzen</h1>
-        <p style="margin:0 0 24px;font-size:16px;line-height:1.5;">Für dein Konto bei Free Quiz wurde ein neues Passwort angefragt. Klicke auf den Knopf, um es zu setzen. Öffne den Link im gleichen Browser, in dem du ihn angefordert hast.</p>
-        <p style="margin:0 0 24px;"><a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 24px;background:#4255ff;color:#ffffff;text-decoration:none;border-radius:24px;font-size:16px;font-weight:bold;">Neues Passwort setzen</a></p>
+        <p style="margin:0 0 24px;font-size:16px;line-height:1.5;">Für dein Konto bei Free Quiz wurde ein neues Passwort angefragt. Klicke auf den Knopf, um es zu setzen. Der Link gilt eine Stunde.</p>
+        <p style="margin:0 0 24px;"><a href="https://nostec.site/#/passwort/{{ .TokenHash }}" style="display:inline-block;padding:14px 24px;background:#4255ff;color:#ffffff;text-decoration:none;border-radius:24px;font-size:16px;font-weight:bold;">Neues Passwort setzen</a></p>
         <p style="margin:0 0 8px;font-size:14px;line-height:1.5;color:#586380;">Der Knopf geht nicht? Kopiere diese Adresse in deinen Browser:</p>
-        <p style="margin:0 0 24px;font-size:13px;line-height:1.5;word-break:break-all;color:#586380;">{{ .ConfirmationURL }}</p>
+        <p style="margin:0 0 24px;font-size:13px;line-height:1.5;word-break:break-all;color:#586380;">https://nostec.site/#/passwort/{{ .TokenHash }}</p>
         <p style="margin:0;font-size:14px;line-height:1.5;color:#586380;">Du warst das nicht? Dann lösche diese E-Mail. Dein Passwort bleibt gleich.</p>
       </td></tr>
     </table>

@@ -205,6 +205,13 @@
     cleanup.forEach((fn) => fn());
     cleanup = [];
     const [, view, id] = location.hash.slice(1).split('/');
+    // Link aus „Passwort vergessen“: Schlüssel aus der Adresse nehmen, Startseite zeigen, Fenster öffnen
+    if (view === 'passwort') {
+      history.replaceState(null, '', '#/');
+      route();
+      if (id) openNewPasswordDialog(id);
+      return;
+    }
     const set = id ? findSet(id) : null;
 
     if (view === 'new') renderEditor(null);
@@ -2273,6 +2280,7 @@
     if (m.includes('rate') || m.includes('too many') || m.includes('over_email_send_rate_limit')) return 'Zu viele Versuche. Bitte warte ein paar Minuten.';
     if (m.includes('same_password')) return 'Das neue Passwort muss sich vom alten unterscheiden.';
     if (m.includes('email_address_invalid') || m.includes('invalid email')) return 'Bitte eine gültige E-Mail-Adresse eingeben.';
+    if (m.includes('otp_expired') || m.includes('otp_disabled')) return 'Dieser Link ist abgelaufen oder wurde schon benutzt. Fordere unter „Passwort vergessen“ einen neuen an.';
     if (m.includes('fetch') || m.includes('network')) return 'Keine Verbindung zum Server.';
     return (err && err.message) || 'Etwas hat nicht geklappt.';
   }
@@ -2531,7 +2539,7 @@
     return { back, form, close };
   }
 
-  function openAuthDialog(mode = 'login') {
+  function openAuthDialog(mode = 'login', email = '') {
     const { form, close } = formModal(`
       <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="authTitle" novalidate>
         <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
@@ -2570,7 +2578,7 @@
       if (mode === 'reset') {
         const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl(), captchaToken: await getCaptcha() });
         if (error) throw error;
-        return done(`Falls es ein Konto mit ${email} gibt, haben wir dir einen Link geschickt. Öffne ihn auf diesem Gerät, um ein neues Passwort zu setzen.`);
+        return done(`Falls es ein Konto mit ${email} gibt, haben wir dir einen Link geschickt. Damit kannst du ein neues Passwort setzen. Schau auch im Spam nach.`);
       }
 
       if (password.length < 8) throw new Error(mode === 'register' ? 'Das Passwort muss mindestens 8 Zeichen lang sein.' : 'Bitte dein Passwort eingeben.');
@@ -2624,12 +2632,17 @@
     form.querySelectorAll('.auth-tabs .tab').forEach((t) => { t.onclick = () => setMode(t.dataset.mode); });
     form.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { setMode(b.dataset.go); form.email.focus(); }; });
     setMode(mode);
-    (mode === 'register' ? form.name : form.email).focus();
+    form.email.value = email;
+    (mode === 'register' ? form.name : email ? form.password : form.email).focus();
   }
 
   // Nach dem Klick auf den Link „Passwort zurücksetzen“
-  function openNewPasswordDialog() {
-    formModal(`
+  // Mit token (Link aus der E-Mail): Der Link wird erst beim Speichern eingelöst. So geht er in jedem Browser,
+  // und Öffnen allein (auch durch Virenscanner) verbraucht ihn nicht. Dafür nehmen wir einen eigenen Client,
+  // damit ein schon angemeldetes Konto in diesem Browser unberührt bleibt.
+  function openNewPasswordDialog(token) {
+    let client = token ? null : sb;
+    const { form } = formModal(`
       <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="npTitle" novalidate>
         <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
         <span class="logo-mark" aria-hidden="true"></span>
@@ -2641,12 +2654,28 @@
         <button class="btn primary wide" type="submit">Passwort speichern</button>
       </form>`, async (f, close) => {
       if (f.password.value.length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen lang sein.');
-      const { data: res, error } = await sb.auth.updateUser({ password: f.password.value });
+      if (!client) {
+        const lib = await import(BACKEND.lib);
+        const once = lib.createClient(BACKEND.url, BACKEND.key, {
+          auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'free-quiz:reset' },
+        });
+        const { error: linkError } = await once.auth.verifyOtp({ token_hash: token, type: 'recovery' });
+        if (linkError) throw linkError;
+        client = once; // eingelöst: bei einem weiteren Versuch nur noch das Passwort speichern
+      }
+      const { data: res, error } = await client.auth.updateUser({ password: f.password.value });
       if (error) throw error;
       close();
+      if (token) {
+        client.auth.signOut({ scope: 'local' }).catch(() => {});
+        toast(account ? 'Neues Passwort gespeichert.' : 'Neues Passwort gespeichert. Melde dich jetzt damit an.');
+        if (!account) openAuthDialog('login', res.user.email);
+        return;
+      }
       if (!account) await finishLogin(res.user, 'login');
       toast('Neues Passwort gespeichert.');
-    }).form.password.focus();
+    });
+    if (gate.hidden) form.password.focus();
   }
 
   function openDeleteAccountDialog() {
@@ -2780,18 +2809,25 @@
       auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'free-quiz:auth' },
     });
 
+    const params = new URLSearchParams(location.search);
+    const fromEmailLink = params.has('code');
+    // Supabase meldet PASSWORD_RECOVERY zweimal und auch in anderen offenen Tabs: nur einmal und nur hier fragen
+    let askPassword = fromEmailLink;
     sb.auth.onAuthStateChange((event, session) => {
       // Aus dem Rückruf heraus keine weiteren Supabase-Aufrufe direkt starten
       setTimeout(() => {
-        if (event === 'PASSWORD_RECOVERY') openNewPasswordDialog();
-        else if (event === 'SIGNED_OUT' && account) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
+        if (event === 'PASSWORD_RECOVERY') {
+          if (askPassword) openNewPasswordDialog();
+          askPassword = false;
+        } else if (event === 'SIGNED_OUT' && account) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
       }, 0);
     });
 
     // Link aus einer E-Mail geöffnet? Fehler anzeigen, Adresse aufräumen
-    const params = new URLSearchParams(location.search);
-    const fromEmailLink = params.has('code');
-    if (params.has('error_description')) toast(`Link ungültig oder abgelaufen: ${params.get('error_description')}`);
+    if (params.has('error_description')) {
+      toast('Dieser Link ist abgelaufen oder wurde schon benutzt. Falls du deine E-Mail bestätigt hast, melde dich einfach an.');
+      if (location.hash.startsWith('#error=')) history.replaceState(null, '', `${appUrl()}${location.search}#/`);
+    }
     if (params.has('code') || params.has('error') || params.has('error_description')) {
       const { data: s } = await sb.auth.getSession(); // wartet, bis der Code eingelöst ist
       history.replaceState(null, '', appUrl() + location.hash);
