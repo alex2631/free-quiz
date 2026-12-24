@@ -135,6 +135,10 @@ Eigene Statistik:
   Gezählt wird nur mit Zustimmung im Banner und nur auf nostec.site
 - `track_session(event)` hält für angemeldete Konten in `private.stats_sessions` fest, von wann bis wann sie da waren
   (`login`/`open` = Beginn, `ping` jede Minute bei Aktivität, `logout` = abgemeldet; nach 30 Minuten Pause neuer Eintrag; pg_cron löscht nach 30 Tagen)
+- Gäste: nicht angemeldete Browser mit Zustimmung. Der Browser erzeugt beim ersten Öffnen eines Sets eine Zufallsnummer (`free-quiz:guest`), `track_guest(guest, event, device, region)`
+  macht daraus „Gast 17“ (`private.stats_guests`, `stats_guest_days`, `stats_guest_sessions`; keine IP, keine Verknüpfung mit Konten, pg_cron
+  `purge-stats-guests` löscht nach 30 Tagen, höchstens 2000 neue pro Tag). Statistik abgewählt: `forget_guest(guest)` löscht alles sofort.
+  Profil `#/statistik/gast-<Nummer>`: `get_guest_stats(guest)`
 - Seite `#/statistik` (Menüpunkt im Kontomenü) nur für Konten in `private.stats_admins`; `get_stats(days)` prüft das in der Datenbank
 - Profil `#/statistik/<Konto-ID>` (Klick auf einen Namen): `get_account_stats(account)` liefert nur, was mit Zustimmung erfasst wurde
 - Konto sperren und löschen (Knöpfe im Profil, nur für Konten in `private.stats_admins`; Betreiber-Konten sind geschützt):

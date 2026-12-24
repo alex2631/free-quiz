@@ -493,15 +493,18 @@
   // Gespeicherte Cookie-Auswahl prüfen. Notwendiges ist immer an; optionale
   // Kategorien sind nur an, wenn sie ausdrücklich gewählt wurden.
   // Erhöhen, wenn sich ändert, wofür zugestimmt wird: dann fragt der Banner alle nochmal.
-  // 2 = eigene Statistik eingeführt (vorher war keine aktiv)
-  const CONSENT_VERSION = 3;
+  // 2 = eigene Statistik eingeführt (vorher war keine aktiv), 3 = Uhrzeiten bei Konten, 4 = Gäste mit Nummer
+  const CONSENT_VERSION = 4;
 
   function parseConsent(raw, categories = ['statistik']) {
     let obj = raw;
     if (typeof raw === 'string') {
       try { obj = JSON.parse(raw); } catch (e) { return null; }
     }
-    if (!obj || typeof obj !== 'object' || obj.v !== CONSENT_VERSION) return null;
+    if (!obj || typeof obj !== 'object') return null;
+    // Ein Nein von Version 3 gilt weiter, nur wer zugestimmt hat, wird nochmal gefragt
+    const stillNo = obj.v === 3 && categories.every((key) => obj[key] === false);
+    if (obj.v !== CONSENT_VERSION && !stillNo) return null;
     const consent = { v: CONSENT_VERSION, at: typeof obj.at === 'string' ? obj.at : '' };
     for (const key of categories) consent[key] = obj[key] === true;
     return consent;

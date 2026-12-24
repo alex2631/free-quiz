@@ -576,6 +576,11 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--b
 }
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--link); box-shadow: var(--shadow); }
+.stats-filters { display: flex; flex-wrap: wrap; gap: 0.2rem 0.8rem; }
+@media (max-width: 480px) {
+  .stats-filters .seg { display: flex; width: 100%; }
+  .stats-filters .seg button { flex: 1 1 auto; min-width: 0; padding-inline: 0.4rem; }
+}
 .start-actions { margin-top: 1.4rem; }
 
 .mc-options { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; margin-top: 0.8rem; }
