@@ -214,7 +214,8 @@
     }
     const set = id ? findSet(id) : null;
 
-    if (view === 'new') renderEditor(null);
+    if (account && account.blocked && !['datenschutz', 'mitteilungen'].includes(view)) renderBlocked();
+    else if (view === 'new') renderEditor(null);
     else if (['set', 'edit', 'cards', 'learn', 'choice'].includes(view) && !set) location.hash = '#/';
     else if (view === 'set') renderSet(set);
     else if (view === 'edit') renderEditor(set);
@@ -224,6 +225,7 @@
     else if (view === 's') renderShared(id || '');
     else if (view === 'datenschutz') renderPrivacy();
     else if (view === 'statistik') renderStats(id);
+    else if (view === 'mitteilungen') renderInbox(id);
     else renderHome();
     updateGate();
     trackView();
@@ -2218,8 +2220,11 @@
           dabei werden alle Daten im Konto endgültig entfernt.</p>
         <p><strong>Sperren und Löschen durch den Betreiber:</strong> Bei Missbrauch, zum Beispiel beleidigenden Inhalten in geteilten Sets, kann der Betreiber
           ein Konto sperren oder löschen. Dafür kann er ein Konto über die E-Mail-Adresse suchen und sieht Name, E-Mail-Adresse und seit wann es das Konto gibt,
-          auch wenn du Statistik nicht erlaubt hast. Bei einer Sperre speichern wir den Grund und das Datum, bis sie aufgehoben oder das Konto gelöscht wird; den Grund zeigen wir dir beim Anmelden.
-          Deine Daten bleiben während der Sperre gespeichert. Auskunft oder Löschung kannst du auch dann unter ${email} verlangen.</p>
+          auch wenn du Statistik nicht erlaubt hast. Bei einer Sperre speichern wir den Grund und das Datum, bis sie aufgehoben oder das Konto gelöscht wird; den Grund zeigen wir dir in der App.
+          Deine Daten bleiben während der Sperre gespeichert. Auskunft oder Löschung kannst du auch dann verlangen, mit einem Ticket oder unter ${email}.</p>
+        <p><strong>Mitteilungen und Tickets:</strong> Wenn du ein Ticket schreibst, speichern wir Thema, Nachrichten und Zeitpunkt zusammen mit deinem Konto, auch bei
+          Mitteilungen, die wir dir schicken. Lesen können das nur du und der Betreiber, der dabei deinen Namen sieht und dein Profil öffnen kann. Erledigte Tickets werden nach 90 Tagen
+          gelöscht, offene nach einem Jahr ohne neue Nachricht und alle sofort, wenn das Konto gelöscht wird.</p>
         <p><strong>E-Mails:</strong> Für die Bestätigung deiner E-Mail-Adresse und für „Passwort vergessen“ schicken wir dir eine E-Mail.
           Den Versand übernimmt <strong>Resend</strong> (USA) über Server in Irland. Resend erhält dafür deine E-Mail-Adresse und den Inhalt
           der E-Mail und kann diese Angaben auch in den USA speichern. Ob du die E-Mail öffnest oder einen Link anklickst, lassen wir nicht messen.
@@ -2327,14 +2332,14 @@
     const el = document.getElementById('syncState');
     if (el) el.textContent = syncText();
   }
-  const syncText = () => ({
+  const syncText = () => (account && account.blocked ? '🔒 Konto gesperrt' : {
     ok: '✓ Alles im Konto gespeichert',
     saving: 'Wird gespeichert …',
     offline: '⚠ Nicht gespeichert, keine Verbindung. Wird später nachgeholt.',
-  })[syncState];
+  }[syncState]);
 
   function syncSoon() {
-    if (!account || !apiAvailable) return;
+    if (!account || !apiAvailable || account.blocked) return;
     account.dirty = true;
     writeAccount();
     setSyncState('saving');
@@ -2343,7 +2348,7 @@
   }
 
   async function pushNow() {
-    if (!account || !sb) return;
+    if (!account || !sb || account.blocked) return;
     if (syncing) { syncAgain = true; return; }
     syncing = true;
     setSyncState('saving');
@@ -2379,9 +2384,11 @@
   window.addEventListener('online', () => { if (account && account.dirty) pushNow(); });
 
   function signedOut(message) {
+    const wasBlocked = account && account.blocked;
     account = null;
     statsAdmin = false;
-    if (onStatsPage()) location.hash = '#/';
+    setInbox(0);
+    if (onStatsPage() || onInboxPage() || (wasBlocked && !onPrivacyPage())) location.hash = '#/';
     writeAccount();
     clearTimeout(syncTimer);
     updateAccountBtn();
@@ -2397,7 +2404,7 @@
     if (!apiAvailable) return;
     if (account && account.user) {
       accountBtn.innerHTML = `<span class="avatar" aria-hidden="true">${initial(account.user)}</span>`;
-      accountBtn.setAttribute('aria-label', `Konto von ${account.user.name}`);
+      setInbox(inboxCount); // setzt auch die Beschriftung
       accountBtn.classList.add('signed-in');
       themeBtn.hidden = true; // steht angemeldet im Kontomenü
     } else {
@@ -2413,6 +2420,7 @@
   // Darf dieses Konto die Statistik sehen? Entscheidet die Datenbank, hier geht es nur um den Menüpunkt.
   let statsAdmin = false;
   const onStatsPage = () => location.hash.slice(1).split('/')[1] === 'statistik';
+  const onInboxPage = () => location.hash.slice(1).split('/')[1] === 'mitteilungen';
   async function checkStatsAdmin() {
     try {
       const { data: yes } = await sb.rpc('is_stats_admin');
@@ -2425,31 +2433,62 @@
 
   const isBlocked = (e) => String((e && e.message) || '').includes('account_blocked');
 
-  // Grund holen und auf diesem Gerät abmelden. Die Sets auf dem Gerät bleiben, die im Konto auch.
-  async function leaveBlocked() {
-    let reason = '';
-    try {
-      const { data: block } = await sb.rpc('my_block');
-      reason = (block && block.reason) || '';
-    } catch (e) { /* dann ohne Grund */ }
-    if (account) signedOut();
-    try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* egal */ }
-    return reason;
+  // Gesperrte bleiben angemeldet, sehen aber nur diese Seite, ihre Mitteilungen und den Datenschutz.
+  // Die Sets auf dem Gerät und im Konto bleiben, wie sie sind.
+  async function showBlocked(block) {
+    if (!account) return;
+    if (!block) {
+      try { block = (await sb.rpc('my_block')).data; } catch (e) { /* dann ohne Grund */ }
+      if (!account) return;
+    }
+    account.blocked = { reason: (block && block.reason) || '' };
+    writeAccount();
+    clearTimeout(syncTimer);
+    updateAccountBtn();
+    setSyncState('ok');
+    if (!onInboxPage() && !onPrivacyPage()) route();
   }
 
-  async function showBlocked() {
-    const reason = await leaveBlocked();
-    if (document.getElementById('blockTitle')) return;
-    formModal(`
-      <form class="modal auth-modal" role="alertdialog" aria-modal="true" aria-labelledby="blockTitle" novalidate>
-        <div class="modal-icon" aria-hidden="true">🔒</div>
-        <h2 id="blockTitle">Dein Konto ist gesperrt</h2>
-        ${reason ? `<p class="block-reason"><strong>Grund:</strong> ${esc(reason)}</p>` : ''}
-        <p class="muted">Du wurdest abgemeldet. Deine Sets im Konto sind noch da, du kommst aber im Moment nicht an sie heran.
-          Fragen dazu, oder willst du deine Daten haben oder löschen lassen? Schreib an <a href="mailto:${esc(SITE.email)}">${esc(SITE.email)}</a>.</p>
-        <p class="form-error" role="alert" hidden></p>
-        <div class="row-actions"><span class="spacer"></span><button class="btn primary" type="submit">Verstanden</button></div>
-      </form>`, async (f, close) => close()).form.querySelector('[type="submit"]').focus();
+  function renderBlocked() {
+    document.title = 'Konto gesperrt · Free Quiz';
+    app.innerHTML = `<section class="blocked-page">
+      <div class="modal-icon" aria-hidden="true">🔒</div>
+      <h1>Dein Konto ist gesperrt</h1>
+      ${account.blocked.reason ? `<div class="block-note"><strong>Grund</strong><span>${esc(account.blocked.reason)}</span></div>` : ''}
+      <p class="muted">Deine Sets im Konto sind noch da, du kommst aber im Moment nicht an sie heran.
+        Hast du Fragen dazu, oder willst du deine Daten haben oder löschen lassen? Dann schreib ein Ticket. Die Antwort findest du unter „Mitteilungen“.</p>
+      <div class="row-actions">
+        <a class="btn primary" href="#/mitteilungen/neu">Ticket schreiben</a>
+        <a class="btn" href="#/mitteilungen">Mitteilungen</a>
+      </div>
+    </section>`;
+  }
+
+  async function liftBlock() {
+    delete account.blocked;
+    writeAccount();
+    try {
+      await syncWithAccount();
+      setSyncState(account && account.dirty ? 'offline' : 'ok');
+    } catch (e) {
+      if (isBlocked(e)) return showBlocked();
+      setSyncState('offline');
+    }
+    if (!account || account.blocked) return;
+    if (!onInboxPage() && !onPrivacyPage()) route();
+    toast('Dein Konto ist nicht mehr gesperrt.');
+  }
+
+  // Stand auf diesem Gerät mit dem Konto abgleichen
+  async function syncWithAccount() {
+    const remote = await loadRemote();
+    if (!account) return;
+    if (account.dirty) {
+      adopt(remote, true); // Ungespeicherte Änderungen von diesem Gerät nicht verlieren
+      await pushNow();
+    } else if (remote.rev !== account.rev) {
+      adopt(remote, false); // Sonst gilt der Stand im Konto
+    }
   }
 
   async function finishLogin(user, how) {
@@ -2457,16 +2496,19 @@
     try {
       adopt(await loadRemote(), true);
     } catch (e) {
-      account = null;
-      if (!isBlocked(e)) throw e;
-      const reason = await leaveBlocked();
-      throw Object.assign(new Error(`Dein Konto ist gesperrt.${reason ? ` Grund: „${reason}“.` : ''} Fragen? Schreib an ${SITE.email}.`), { plain: true });
+      if (!isBlocked(e)) { account = null; throw e; }
+      account.dirty = true; // Sets von diesem Gerät nach dem Aufheben mit dem Konto zusammenführen
+      await showBlocked();
+      checkInbox();
+      return;
     }
     await pushNow();
     trackSession('login');
     checkStatsAdmin();
+    checkInbox();
     updateAccountBtn();
     setSyncState(syncState);
+    if (onInboxPage()) route();
     rerenderIfSafe();
     resumeShare();
     const what = { register: 'Konto erstellt', confirmed: 'E-Mail bestätigt, du bist angemeldet', login: 'Angemeldet' }[how];
@@ -2751,9 +2793,10 @@
 
   async function logout() {
     if (account.dirty) await pushNow();
+    const blocked = !!(account && account.blocked);
     const ok = await confirmDialog({
       title: 'Abmelden?',
-      text: account && account.dirty
+      text: blocked ? 'Die Sets auf diesem Gerät bleiben hier. Antworten auf deine Tickets siehst du, wenn du dich wieder anmeldest.' : account && account.dirty
         ? 'Achtung: Einige Änderungen konnten nicht im Konto gespeichert werden (keine Verbindung) und gehen verloren. Deine Sets werden von diesem Gerät entfernt.'
         : 'Deine Sets bleiben in deinem Konto gespeichert und werden von diesem Gerät entfernt. Nach dem Anmelden sind sie wieder da.',
       confirmLabel: 'Abmelden',
@@ -2762,8 +2805,7 @@
     // Abmeldezeit festhalten, aber das Abmelden nie länger als 1,5 Sekunden aufhalten
     await Promise.race([trackSession('logout'), new Promise((resolve) => setTimeout(resolve, 1500))]);
     try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* egal */ }
-    data.sets = [];
-    Store.save(data);
+    if (!blocked) { data.sets = []; Store.save(data); }
     signedOut('Abgemeldet.');
     if (location.hash === '#/' || location.hash === '') route(); else location.hash = '#/';
   }
@@ -2780,6 +2822,7 @@
       <p class="am-sync muted small" id="syncState">${syncText()}</p>
       <div class="am-group">
         <button type="button" role="menuitem" data-act="theme"></button>
+        <a role="menuitem" href="#/mitteilungen" data-act="inbox"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5a6 6 0 0 1 12 0c0 5.5 2.2 7 2.2 7H3.8S6 15 6 9.5zM10 20a2.2 2.2 0 0 0 4 0"/></svg>Mitteilungen<span class="news" id="menuNews" hidden></span></a>
         ${statsAdmin ? `<a role="menuitem" href="#/statistik" data-act="stats"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg>Statistik</a>` : ''}
       </div>
       <div class="am-group">
@@ -2812,6 +2855,8 @@
     const onEsc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); accountBtn.focus(); } };
     document.addEventListener('mousedown', outside, true);
     document.addEventListener('keydown', onEsc, true);
+    setInbox(inboxCount);
+    menu.querySelector('[data-act="inbox"]').onclick = closeMenu;
     themeItem.onclick = () => { toggleTheme(); drawThemeItem(); };
     menu.querySelector('[data-act="privacy"]').onclick = closeMenu;
     if (statsAdmin) menu.querySelector('[data-act="stats"]').onclick = closeMenu;
@@ -2831,7 +2876,7 @@
     apiAvailable = true;
     account = readAccount();
     updateAccountBtn();
-    if (onPrivacyPage()) route(); // Abschnitt „Konto“ einblenden
+    if (onPrivacyPage() || onInboxPage() || (account && account.blocked)) route(); // Abschnitt „Konto“ einblenden
     else if (!account) rerenderIfSafe(); // Hinweis „Melde dich an“ auf der Startseite
 
     let lib;
@@ -2840,6 +2885,7 @@
     } catch (e) {
       // Offline: angemeldet bleiben, Änderungen werden später gespeichert
       backendFailed = true;
+      if (onInboxPage()) route();
       rerenderIfSafe();
       if (account) setSyncState(account.dirty ? 'offline' : 'ok');
       return;
@@ -2878,6 +2924,8 @@
     startStats();
     if (session) checkStatsAdmin();
     else if (onStatsPage()) route();
+    setInterval(checkInbox, 60000);
+    document.addEventListener('visibilitychange', checkInbox);
     if (!session) {
       if (account) signedOut('Deine Anmeldung ist abgelaufen. Bitte melde dich neu an.');
       return;
@@ -2889,12 +2937,13 @@
     try {
       account.user = { id: session.user.id, email: session.user.email, name: userName(session.user) };
       trackSession('open');
-      const remote = await loadRemote();
-      if (account.dirty) {
-        adopt(remote, true); // Ungespeicherte Änderungen von diesem Gerät nicht verlieren
-        await pushNow();
-      } else if (remote.rev !== account.rev) {
-        adopt(remote, false); // Sonst gilt der Stand im Konto
+      if (onInboxPage()) route();
+      checkInbox();
+      await syncWithAccount();
+      if (account && account.blocked) {
+        delete account.blocked;
+        writeAccount();
+        if (!onInboxPage() && !onPrivacyPage()) route();
       }
       updateAccountBtn();
       setSyncState(account && account.dirty ? 'offline' : 'ok');
@@ -2905,6 +2954,195 @@
       setSyncState('offline');
       if (location.hash.startsWith('#/s/')) route(); // sonst bliebe dort „Wird geladen …“ stehen
     }
+  }
+
+  // ---------- Mitteilungen und Tickets ----------
+
+  let inboxCount = 0;
+  function setInbox(n) {
+    inboxCount = n;
+    const text = n > 99 ? '99+' : String(n);
+    if (n) accountBtn.dataset.news = text; else delete accountBtn.dataset.news;
+    if (account && account.user) accountBtn.setAttribute('aria-label', `Konto von ${account.user.name}${n ? `, ${plural(n, 'neue Mitteilung', 'neue Mitteilungen')}` : ''}`);
+    const el = document.getElementById('menuNews');
+    if (el) { el.hidden = !n; el.textContent = text; }
+  }
+
+  // Jede Minute: Zahl an der Glocke und ob das Konto gesperrt oder wieder frei ist
+  async function checkInbox() {
+    if (!sb || !account || document.hidden) return;
+    const { id } = account.user;
+    let res;
+    try { res = await sb.rpc('my_inbox'); } catch (e) { return; }
+    if (res.error || !res.data || !account || account.user.id !== id) return;
+    setInbox(res.data.unread);
+    const { block } = res.data;
+    if (block && (!account.blocked || account.blocked.reason !== block.reason)) showBlocked(block);
+    else if (!block && account.blocked) liftBlock();
+  }
+
+  const TICKET_FIELDS = `
+    <label class="field"><span>Thema</span><input name="topic" type="text" maxlength="100" autocomplete="off"></label>
+    <label class="field"><span>Nachricht</span><textarea name="message" rows="5" maxlength="1000"></textarea></label>`;
+
+  function ticketInput(f) {
+    const topic = f.topic.value.trim();
+    const message = f.message.value.trim();
+    if (topic.length < 3) throw new Error('Bitte ein Thema mit mindestens 3 Zeichen eingeben.');
+    if (!message) throw new Error('Bitte eine Nachricht eingeben.');
+    return { topic, message };
+  }
+
+  function ticketError(error) {
+    const m = String(error.message || '');
+    const known = {
+      ticket_limit: 'Du hast schon 3 offene Tickets. Schreib in einem davon weiter oder markiere eines als erledigt.',
+      message_limit: 'Du hast in der letzten Stunde sehr viel geschrieben. Bitte warte etwas.',
+      ticket_closed: 'Dieses Ticket ist schon erledigt.',
+      ticket_missing: 'Dieses Ticket gibt es nicht mehr.',
+      admin_no_ticket: 'Als Betreiber bekommst du die Tickets selbst. Eine Mitteilung schickst du über das Profil einer Person.',
+      admin_protected: 'An Betreiber-Konten kannst du keine Mitteilung schicken.',
+      account_missing: 'Dieses Konto gibt es nicht mehr.',
+    };
+    const key = Object.keys(known).find((k) => m.includes(k));
+    return key ? Object.assign(new Error(known[key]), { plain: true }) : error;
+  }
+
+  const ticketTime = (t) => new Date(t).toLocaleString('de-CH', { ...ZURICH, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  // Offene Seite alle 30 Sekunden nachladen, solange der Tab sichtbar ist
+  function keepFresh(load) {
+    const tick = () => { if (!document.hidden) load(); };
+    const timer = setInterval(tick, 30000);
+    document.addEventListener('visibilitychange', tick);
+    cleanup.push(() => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); });
+    load();
+  }
+
+  function renderInbox(id) {
+    const back = id ? '<a class="back" href="#/mitteilungen">‹ Mitteilungen</a>'
+      : `<a class="back" href="#/">‹ ${account && account.blocked ? 'Zurück' : 'Alle Sets'}</a>`;
+    const page = (html) => { app.innerHTML = back + html; };
+    document.title = 'Mitteilungen · Free Quiz';
+    if (!account) return page('<h1>Mitteilungen</h1><p class="muted">Melde dich an, um deine Mitteilungen zu sehen.</p>');
+    if (!sb) return page(`<h1>Mitteilungen</h1><p class="muted">${backendFailed ? 'Keine Verbindung zum Server. Lade die Seite neu.' : 'Wird geladen …'}</p>`);
+    if (id === 'neu') return renderNewTicket(page);
+    if (id) return renderTicket(Number(id) || 0, page);
+
+    page('<h1>Mitteilungen</h1><div id="inbox"><p class="muted">Wird geladen …</p></div>');
+    const box = $('#inbox');
+    let shown = '';
+    keepFresh(async () => {
+      let res;
+      try { res = await sb.rpc('ticket_list'); } catch (e) { res = { error: e }; }
+      if (!box.isConnected) return;
+      if (res.error) { if (!shown) box.innerHTML = '<p class="muted">Die Mitteilungen konnten nicht geladen werden. Neuer Versuch in 30 Sekunden.</p>'; return; }
+      const next = JSON.stringify(res.data);
+      if (next === shown) return;
+      shown = next;
+      const { admin, tickets } = res.data;
+      setInbox(tickets.filter((t) => t.unread).length);
+      const list = (rows) => `<ul class="tickets">${rows.map((t) => `<li><a class="${t.unread ? 'unread' : ''}" href="#/mitteilungen/${Number(t.id)}">
+        <strong>${esc(t.subject)}</strong>${t.unread ? '<span class="pill news-pill">neu</span>' : ''}
+        <span class="muted small">${admin ? `${t.by_admin ? 'an' : 'von'} ${esc(t.name)} · ` : t.by_admin ? 'von Free Quiz · ' : ''}${ticketTime(t.updated)}</span></a></li>`).join('')}</ul>`;
+      const open = tickets.filter((t) => !t.closed);
+      const closed = tickets.filter((t) => t.closed);
+      box.innerHTML = `
+        ${admin ? '' : '<p class="muted">Hast du eine Frage oder ein Problem? Schreib ein Ticket. Die Antwort kommt hier an.</p><p><a class="btn primary" href="#/mitteilungen/neu">+ Neues Ticket</a></p>'}
+        ${open.length ? list(open) : `<p class="muted">${admin ? 'Keine offenen Tickets.' : 'Keine offenen Mitteilungen.'}</p>`}
+        ${closed.length ? `<h2>Erledigt</h2>${list(closed)}<p class="muted small">Erledigtes wird nach 90 Tagen gelöscht.</p>` : ''}`;
+    });
+  }
+
+  function renderNewTicket(page) {
+    page(`<h1>Neues Ticket</h1>
+      <form id="ticketForm" class="ticket-form" novalidate>${TICKET_FIELDS}
+        <p class="muted small">Nur der Betreiber von Free Quiz liest das. Schreib keine Passwörter hinein.</p>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="row-actions"><button class="btn primary" type="submit">Senden</button></div>
+      </form>`);
+    wireTicketForm($('#ticketForm'), async (f) => {
+      const { data: id, error } = await sb.rpc('ticket_new', ticketInput(f));
+      if (error) throw ticketError(error);
+      if (!f.isConnected) return;
+      history.replaceState(null, '', `#/mitteilungen/${id}`);
+      route();
+      toast('Ticket geschickt. Die Antwort kommt unter „Mitteilungen“.');
+    });
+    $('#ticketForm').topic.focus();
+  }
+
+  function wireTicketForm(form, send) {
+    const errorEl = form.querySelector('.form-error');
+    const btn = form.querySelector('[type="submit"]');
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      errorEl.hidden = true;
+      btn.disabled = true;
+      try { await send(form); } catch (err) { errorEl.textContent = authMessage(err); errorEl.hidden = false; }
+      btn.disabled = false;
+    };
+  }
+
+  function renderTicket(id, page) {
+    page('<h1 id="ticketTitle">Ticket</h1><div id="ticketHead"></div><ol id="ticketMessages" class="messages"><li class="muted">Wird geladen …</li></ol><div id="ticketEnd"></div>');
+    const box = $('#ticketMessages');
+    const end = $('#ticketEnd');
+    let shown = '';
+    let endFor = null; // Eingabefeld nur neu zeichnen, wenn sich der Zustand ändert: sonst ginge Getipptes verloren
+    const load = async () => {
+      let res;
+      try { res = await sb.rpc('ticket_read', { ticket: id }); } catch (e) { res = { error: e }; }
+      if (!box.isConnected) return;
+      if (res.error) {
+        const gone = String(res.error.message || '').includes('ticket_missing');
+        if (gone) { end.innerHTML = ''; endFor = null; }
+        if (gone || !shown) box.innerHTML = `<li class="muted">${gone ? 'Dieses Ticket gibt es nicht mehr.' : 'Das Ticket konnte nicht geladen werden. Neuer Versuch in 30 Sekunden.'}</li>`;
+        return;
+      }
+      const t = res.data;
+      const next = JSON.stringify(t);
+      if (next === shown) return;
+      shown = next;
+      document.title = `${t.subject} · Free Quiz`;
+      $('#ticketTitle').textContent = t.subject;
+      if (t.admin) statsNames.set(t.user, t.name);
+      $('#ticketHead').innerHTML = t.admin ? `<p class="ticket-user">${t.by_admin ? 'An' : 'Von'} <a href="#/statistik/${esc(t.user)}">${esc(t.name)}</a>${t.blocked ? ' <span class="pill news-pill">gesperrt</span>' : ''}</p>` : '';
+      box.innerHTML = t.messages.map((m) => `<li class="${m.admin === t.admin ? 'mine' : ''}">
+        <span class="muted small">${m.admin === t.admin ? 'Du' : m.admin ? 'Free Quiz' : esc(t.name)} · ${ticketTime(m.at)}</span><p>${esc(m.body)}</p></li>`).join('');
+      checkInbox();
+      if (endFor !== t.closed) { endFor = t.closed; drawEnd(t); }
+    };
+    const setDone = async (done) => {
+      let error;
+      try { ({ error } = await sb.rpc('ticket_close', { ticket: id, done })); } catch (e) { error = e; }
+      if (error) toast(authMessage(ticketError(error)), true);
+      load();
+    };
+    const drawEnd = (t) => {
+      if (t.closed) {
+        end.innerHTML = `<p class="muted">Dieses Ticket ist erledigt und wird nach 90 Tagen gelöscht.</p>${t.admin ? '<button class="btn" type="button">Wieder öffnen</button>' : ''}`;
+        const again = end.querySelector('button');
+        if (again) again.onclick = () => setDone(false);
+        return;
+      }
+      end.innerHTML = `<form class="ticket-form" novalidate>
+        <label class="field"><span>Antwort</span><textarea name="message" rows="4" maxlength="1000"></textarea></label>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="row-actions"><button class="btn primary" type="submit">Senden</button><button class="btn" type="button">Als erledigt markieren</button></div>
+      </form>`;
+      const form = end.querySelector('form');
+      wireTicketForm(form, async (f) => {
+        const message = f.message.value.trim();
+        if (!message) throw new Error('Bitte eine Nachricht eingeben.');
+        const { error } = await sb.rpc('ticket_reply', { ticket: id, message });
+        if (error) throw ticketError(error);
+        f.message.value = '';
+        await load();
+      });
+      form.querySelector('[type="button"]').onclick = () => setDone(true);
+    };
+    keepFresh(load);
   }
 
   // ---------- Statistik-Seite ----------
@@ -3121,13 +3359,33 @@
     form.reason.focus();
   }
 
+  function openMessageDialog(info) {
+    formModal(`
+      <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="msgTitle" novalidate>
+        <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
+        <h2 id="msgTitle">Mitteilung an ${esc(info.name)}</h2>
+        ${TICKET_FIELDS}
+        <p class="form-error" role="alert" hidden></p>
+        <div class="row-actions">
+          <span class="spacer"></span>
+          <button class="btn" type="button" data-close>Abbrechen</button>
+          <button class="btn primary" type="submit">Senden</button>
+        </div>
+      </form>`, async (f, close) => {
+      const { error } = await sb.rpc('admin_send_message', { account: info.id, ...ticketInput(f) });
+      if (error) throw ticketError(error);
+      close();
+      toast(`Mitteilung an ${info.name} geschickt.`);
+    }).form.topic.focus();
+  }
+
   function openAdminDeleteDialog(info) {
     const { form } = formModal(`
       <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="admDelTitle" novalidate>
         <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
         <div class="modal-icon" aria-hidden="true">🗑</div>
         <h2 id="admDelTitle">${esc(info.name)} löschen?</h2>
-        <p class="muted">Das Konto, alle Sets darin, geteilte Links und die Statistik dazu werden endgültig gelöscht.
+        <p class="muted">Das Konto, alle Sets darin, geteilte Links, Tickets und die Statistik dazu werden endgültig gelöscht.
           Das lässt sich nicht rückgängig machen. Mit derselben E-Mail-Adresse kann man sich danach neu registrieren.</p>
         <label class="field"><span>Zur Bestätigung die E-Mail-Adresse eintippen</span>
           <input name="email" type="email" autocomplete="off" placeholder="${esc(info.email)}"></label>
@@ -3155,6 +3413,7 @@
     return `${info.block ? `<div class="block-note"><strong>🔒 Gesperrt seit ${new Date(info.block.at).toLocaleDateString('de-CH', { ...ZURICH, day: 'numeric', month: 'long', year: 'numeric' })}</strong>
         <span>Grund: ${esc(info.block.reason)}</span></div>` : ''}
       <div class="row-actions account-tools">
+        <button class="btn" type="button" data-tool="message">Mitteilung schicken</button>
         ${info.block ? '<button class="btn" type="button" data-tool="unblock">Sperre aufheben</button><button class="btn" type="button" data-tool="block">Grund ändern</button>'
     : '<button class="btn" type="button" data-tool="block">Konto sperren</button>'}
         <button class="btn danger" type="button" data-tool="delete">Konto löschen</button>
@@ -3164,6 +3423,7 @@
   function wireAccountTools(body, info, reload) {
     body.querySelectorAll('[data-tool]').forEach((b) => {
       b.onclick = async () => {
+        if (b.dataset.tool === 'message') return openMessageDialog(info);
         if (b.dataset.tool === 'block') return openBlockDialog(info, reload);
         if (b.dataset.tool === 'delete') return openAdminDeleteDialog(info);
         const ok = await confirmDialog({ title: 'Sperre aufheben?', text: `${info.name} kann sich danach wieder anmelden und hat alle Sets wieder.`, confirmLabel: 'Aufheben' });

@@ -135,7 +135,12 @@ Eigene Statistik:
 - Konto sperren und löschen (Knöpfe im Profil, nur für Konten in `private.stats_admins`; Betreiber-Konten sind geschützt):
   `admin_block_account(account, reason)`, `admin_unblock_account`, `admin_delete_account(account, email)`, `admin_find_account(email)`.
   Sperren stehen in `private.account_blocks`. `not_blocked()` verweigert Gesperrten in der Datenbank das Laden, Speichern und Teilen;
-  ihre geteilten Links gehen solange nicht. Anmelden geht noch, damit die App den Grund zeigen kann (`my_block()`), meldet sie dann aber ab
+  ihre geteilten Links gehen solange nicht. Anmelden geht noch, damit die App den Grund zeigen kann (`my_block()`).
+  Gesperrte bleiben angemeldet, sehen aber nur die Sperrseite, ihre Mitteilungen und den Datenschutz
+- Mitteilungen und Tickets (`#/mitteilungen`, Glocke im Kontomenü): Tabellen `private.tickets` und `private.ticket_messages`,
+  Funktionen `ticket_new`, `ticket_list`, `ticket_read`, `ticket_reply`, `ticket_close`, `admin_send_message(account, topic, message)`.
+  `my_inbox()` liefert jede Minute die Zahl der ungelesenen Tickets und eine eigene Sperre. Höchstens 3 offene Tickets und 20 Nachrichten
+  pro Stunde und Konto; pg_cron (`purge-tickets`) löscht Erledigtes nach 90 Tagen, Offenes nach einem Jahr ohne neue Nachricht
 - Konto freischalten: `insert into private.stats_admins select id from auth.users where email = '...';`
 - Ändert sich, wofür die Zustimmung gilt, `CONSENT_VERSION` in `js/logic.js` erhöhen: dann fragt der Banner alle nochmal
 

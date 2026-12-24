@@ -794,6 +794,29 @@ mark.todo { background: color-mix(in srgb, var(--learn) 30%, transparent); color
 .account-menu [role="menuitem"]:focus-visible { outline-offset: -3px; }
 .account-menu [role="menuitem"].danger { color: var(--bad); }
 .account-menu svg { flex: none; }
+/* Ungelesene Mitteilungen: Zahl am Konto-Symbol und im Menü */
+.account-btn.signed-in[data-news]::before {
+  content: attr(data-news); position: absolute; right: -6px; bottom: -6px; z-index: 1; box-sizing: border-box; min-width: 1.35rem; height: 1.35rem; padding: 0 0.2rem;
+  display: grid; place-items: center; border-radius: 99px; border: 2px solid var(--bg); background: #d43a3a; color: #fff; font-size: 0.7rem; font-weight: 700; line-height: 1;
+}
+.news { margin-left: auto; min-width: 1.5rem; padding: 0.05rem 0.4rem; border-radius: 99px; background: #d43a3a; color: #fff; font-size: 0.85rem; font-weight: 700; text-align: center; }
+.news[hidden] { display: none; }
+.pill.news-pill { background: var(--bad-bg); color: var(--bad); }
+
+.tickets, .messages { list-style: none; margin: 1rem 0; padding: 0; display: grid; gap: 0.7rem; }
+.tickets a { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; padding: 0.9rem 1.1rem; border-radius: 12px; background: var(--tile); color: var(--text); text-decoration: none; }
+.tickets a:hover { background: var(--hover); }
+.tickets strong { font-weight: 500; overflow-wrap: anywhere; }
+.tickets .unread strong { font-weight: 700; }
+.tickets .small { flex-basis: 100%; }
+.messages li { max-width: 85%; justify-self: start; padding: 0.7rem 1rem; border-radius: 14px; background: var(--tile); }
+.messages li.mine { justify-self: end; background: var(--brand-soft); }
+.messages p { margin: 0.2rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#ticketTitle { overflow-wrap: anywhere; }
+.ticket-form { max-width: 640px; }
+.ticket-form textarea { width: 100%; padding: 0.7rem 0.9rem; resize: vertical; }
+.blocked-page { max-width: 560px; }
+.blocked-page .modal-icon { margin-bottom: 0.8rem; }
 
 .auth-modal { position: relative; width: min(420px, 100%); }
 .auth-modal .logo-mark { transform: scale(1.4); margin: 0.3rem 0 0.6rem 0.4rem; }
