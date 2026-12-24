@@ -513,6 +513,7 @@
 
   function shareError(error) {
     const m = String(error.message || '');
+    if (isBlocked(error)) return new Error('Dein Konto ist gesperrt.');
     if (m.includes('share_too_big')) return new Error('Dieses Set ist zu gross für einen Link. Verschick es als Datei.');
     if (m.includes('share_limit')) return new Error('Du hast schon 100 Sets geteilt. Beende zuerst das Teilen bei einem anderen Set.');
     return error;
@@ -2215,6 +2216,10 @@
           die Daten liegen in einem Rechenzentrum in <strong>Zürich (Schweiz)</strong>. Nach dem Anmelden liegt ein Anmelde-Schlüssel in deinem Browser. Beim Laden der Anmeldung wird die Programmbibliothek
           von Supabase über jsDelivr geladen (siehe Abschnitt 4). Du kannst dein Konto jederzeit im Konto-Menü löschen;
           dabei werden alle Daten im Konto endgültig entfernt.</p>
+        <p><strong>Sperren und Löschen durch den Betreiber:</strong> Bei Missbrauch, zum Beispiel beleidigenden Inhalten in geteilten Sets, kann der Betreiber
+          ein Konto sperren oder löschen. Dafür kann er ein Konto über die E-Mail-Adresse suchen und sieht Name, E-Mail-Adresse und seit wann es das Konto gibt,
+          auch wenn du Statistik nicht erlaubt hast. Bei einer Sperre speichern wir den Grund und das Datum, bis sie aufgehoben oder das Konto gelöscht wird; den Grund zeigen wir dir beim Anmelden.
+          Deine Daten bleiben während der Sperre gespeichert. Auskunft oder Löschung kannst du auch dann unter ${email} verlangen.</p>
         <p><strong>E-Mails:</strong> Für die Bestätigung deiner E-Mail-Adresse und für „Passwort vergessen“ schicken wir dir eine E-Mail.
           Den Versand übernimmt <strong>Resend</strong> (USA) über Server in Irland. Resend erhält dafür deine E-Mail-Adresse und den Inhalt
           der E-Mail und kann diese Angaben auch in den USA speichern. Ob du die E-Mail öffnest oder einen Link anklickst, lassen wir nicht messen.
@@ -2268,6 +2273,7 @@
 
   // Fehlermeldungen von Supabase auf Deutsch
   function authMessage(err) {
+    if (err && err.plain) return err.message; // schon fertig auf Deutsch, z. B. mit frei geschriebenem Grund
     const m = String((err && (err.code || err.message)) || '').toLowerCase();
     if (m.includes('captcha_load')) return 'Der Bot-Schutz konnte nicht geladen werden. Prüfe deine Verbindung oder deinen Werbeblocker.';
     if (m.includes('captcha_rejected')) return `Cloudflare konnte nicht bestätigen, dass du ein Mensch bist (Code ${m.split(':')[1]}). Lade die Seite neu oder nimm einen anderen Browser.`;
@@ -2364,6 +2370,7 @@
     } catch (e) {
       if (account) { account.dirty = true; writeAccount(); }
       setSyncState('offline');
+      if (isBlocked(e)) showBlocked();
     } finally {
       syncing = false;
       if (syncAgain && account) { syncAgain = false; syncSoon(); }
@@ -2414,13 +2421,46 @@
     if (onStatsPage()) route();
   }
 
+  // ---------- Gesperrtes Konto ----------
+
+  const isBlocked = (e) => String((e && e.message) || '').includes('account_blocked');
+
+  // Grund holen und auf diesem Gerät abmelden. Die Sets auf dem Gerät bleiben, die im Konto auch.
+  async function leaveBlocked() {
+    let reason = '';
+    try {
+      const { data: block } = await sb.rpc('my_block');
+      reason = (block && block.reason) || '';
+    } catch (e) { /* dann ohne Grund */ }
+    if (account) signedOut();
+    try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* egal */ }
+    return reason;
+  }
+
+  async function showBlocked() {
+    const reason = await leaveBlocked();
+    if (document.getElementById('blockTitle')) return;
+    formModal(`
+      <form class="modal auth-modal" role="alertdialog" aria-modal="true" aria-labelledby="blockTitle" novalidate>
+        <div class="modal-icon" aria-hidden="true">🔒</div>
+        <h2 id="blockTitle">Dein Konto ist gesperrt</h2>
+        ${reason ? `<p class="block-reason"><strong>Grund:</strong> ${esc(reason)}</p>` : ''}
+        <p class="muted">Du wurdest abgemeldet. Deine Sets im Konto sind noch da, du kommst aber im Moment nicht an sie heran.
+          Fragen dazu, oder willst du deine Daten haben oder löschen lassen? Schreib an <a href="mailto:${esc(SITE.email)}">${esc(SITE.email)}</a>.</p>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="row-actions"><span class="spacer"></span><button class="btn primary" type="submit">Verstanden</button></div>
+      </form>`, async (f, close) => close()).form.querySelector('[type="submit"]').focus();
+  }
+
   async function finishLogin(user, how) {
     account = { user: { id: user.id, email: user.email, name: userName(user) }, rev: 0, dirty: false };
     try {
       adopt(await loadRemote(), true);
     } catch (e) {
       account = null;
-      throw e;
+      if (!isBlocked(e)) throw e;
+      const reason = await leaveBlocked();
+      throw Object.assign(new Error(`Dein Konto ist gesperrt.${reason ? ` Grund: „${reason}“.` : ''} Fragen? Schreib an ${SITE.email}.`), { plain: true });
     }
     await pushNow();
     trackSession('login');
@@ -2860,6 +2900,7 @@
       setSyncState(account && account.dirty ? 'offline' : 'ok');
       rerenderIfSafe();
     } catch (e) {
+      if (isBlocked(e)) return showBlocked();
       updateAccountBtn();
       setSyncState('offline');
       if (location.hash.startsWith('#/s/')) route(); // sonst bliebe dort „Wird geladen …“ stehen
@@ -2891,7 +2932,28 @@
         ${[7, 30, 90].map((d) => `<button type="button" data-days="${d}" aria-pressed="${d === statsDays}">${d} Tage</button>`).join('')}
       </div>`}
       <p id="statsTime" class="muted small"></p>
-      <div id="statsBody"><p class="muted">Wird geladen …</p></div>`;
+      <div id="statsBody"><p class="muted">Wird geladen …</p></div>
+      ${accountId ? '' : `<section class="stat-box">
+        <h2>Konto suchen</h2>
+        <form id="findAccount" class="find-account" novalidate>
+          <input name="email" type="email" autocomplete="off" aria-label="E-Mail-Adresse des Kontos" placeholder="E-Mail-Adresse des Kontos">
+          <button class="btn" type="submit">Suchen</button>
+        </form>
+        <p class="muted small" role="status">Findet auch Konten, die keine Statistik erlaubt haben. Dort kannst du sie sperren oder löschen.</p>
+      </section>`}`;
+    const find = $('#findAccount');
+    if (find) find.onsubmit = async (e) => {
+      e.preventDefault();
+      const note = find.nextElementSibling;
+      const email = find.email.value.trim();
+      if (!email) return;
+      note.textContent = 'Wird gesucht …';
+      let res;
+      try { res = await sb.rpc('admin_find_account', { email }); } catch (err) { res = { error: err }; }
+      if (!find.isConnected) return;
+      if (res.data) location.hash = `#/statistik/${res.data}`;
+      else note.textContent = res.error ? 'Die Suche hat nicht geklappt. Versuch es nochmal.' : 'Mit dieser E-Mail-Adresse gibt es kein Konto.';
+    };
     const body = $('#statsBody');
     const time = $('#statsTime');
     let shown = ''; // zuletzt gezeichnete Zahlen
@@ -2902,8 +2964,13 @@
       let st = null;
       busy = true;
       try {
-        const res = accountId ? await sb.rpc('get_account_stats', { account: accountId }) : await sb.rpc('get_stats', { days: wanted });
-        if (!res.error) st = res.data || 'none';
+        const [res, extra] = await Promise.all(accountId
+          ? [sb.rpc('get_account_stats', { account: accountId }), sb.rpc('admin_account', { account: accountId })]
+          : [sb.rpc('get_stats', { days: wanted }), sb.rpc('admin_blocked_accounts')]);
+        if (!res.error && !extra.error) {
+          if (!accountId) st = { ...res.data, blocked: extra.data };
+          else st = extra.data ? { stats: res.data, info: extra.data } : 'none';
+        }
       } catch (e) { /* wie ein Fehler vom Server */ }
       if (!body.isConnected || wanted !== statsDays) return; // inzwischen weitergeklickt
       busy = false;
@@ -2917,7 +2984,7 @@
       time.textContent = `Stand ${new Date().toLocaleTimeString('de-CH')} · aktualisiert sich alle 30 Sekunden`;
       if (st === 'none') {
         shown = '';
-        body.innerHTML = '<p class="muted">Zu diesem Konto gibt es keine Angaben. Es wurde gelöscht oder hat keine Statistik erlaubt.</p>';
+        body.innerHTML = '<p class="muted">Dieses Konto gibt es nicht. Vielleicht wurde es gelöscht.</p>';
         return;
       }
       const next = JSON.stringify(st);
@@ -2926,7 +2993,7 @@
       shown = next;
       const open = !!body.querySelector('details[open]');
       const scroll = window.scrollY;
-      if (accountId) drawProfile(body, st); else drawStats(body, st);
+      if (accountId) drawProfile(body, st.stats, { ...st.info, id: accountId }, load); else drawStats(body, st);
       if (open) body.querySelector('details').open = true;
       if (again) window.scrollTo(0, scroll);
     };
@@ -3015,7 +3082,111 @@
   const longDay = (iso) => statsDate(iso, { weekday: 'short', day: 'numeric', month: 'long' });
 
   // Profil eines Kontos: nur Angaben, die mit Zustimmung zur Statistik erfasst wurden
-  function drawProfile(body, p) {
+  // Datenbank-Meldungen beim Sperren und Löschen auf Deutsch
+  function adminError(error) {
+    const m = String(error.message || '');
+    if (m.includes('admin_protected')) return new Error('Betreiber-Konten können nicht gesperrt oder gelöscht werden.');
+    if (m.includes('account_missing')) return new Error('Dieses Konto gibt es nicht mehr.');
+    if (m.includes('email_mismatch')) return new Error('Die E-Mail-Adresse stimmt nicht mit diesem Konto überein.');
+    if (m.includes('bad_reason')) return new Error('Bitte einen Grund mit 3 bis 300 Zeichen eingeben.');
+    return error;
+  }
+
+  function openBlockDialog(info, done) {
+    const { form } = formModal(`
+      <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="banTitle" novalidate>
+        <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
+        <div class="modal-icon" aria-hidden="true">🔒</div>
+        <h2 id="banTitle">${info.block ? 'Grund ändern' : `${esc(info.name)} sperren?`}</h2>
+        ${info.block ? '' : `<p class="muted">Die Person kommt nicht mehr an ihr Konto, und ihre geteilten Links gehen nicht mehr.
+          Ihre Daten bleiben erhalten. Du kannst die Sperre jederzeit aufheben.</p>`}
+        <label class="field"><span>Grund</span>
+          <textarea name="reason" rows="3" maxlength="300" placeholder="z. B. Beleidigende Inhalte in geteilten Sets">${esc(info.block ? info.block.reason : '')}</textarea>
+          <small class="muted">Die Person sieht diesen Text.</small></label>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="row-actions">
+          <span class="spacer"></span>
+          <button class="btn" type="button" data-close>Abbrechen</button>
+          <button class="btn ${info.block ? 'primary' : 'danger-solid'}" type="submit">${info.block ? 'Speichern' : 'Sperren'}</button>
+        </div>
+      </form>`, async (f, close) => {
+      const reason = f.reason.value.trim();
+      if (reason.length < 3) throw new Error('Bitte einen Grund eingeben.');
+      const { error } = await sb.rpc('admin_block_account', { account: info.id, reason });
+      if (error) throw adminError(error);
+      close();
+      toast(info.block ? 'Grund gespeichert.' : `${info.name} ist gesperrt.`);
+      done();
+    });
+    form.reason.focus();
+  }
+
+  function openAdminDeleteDialog(info) {
+    const { form } = formModal(`
+      <form class="modal auth-modal" role="dialog" aria-modal="true" aria-labelledby="admDelTitle" novalidate>
+        <button class="modal-x" type="button" data-close aria-label="Schliessen">×</button>
+        <div class="modal-icon" aria-hidden="true">🗑</div>
+        <h2 id="admDelTitle">${esc(info.name)} löschen?</h2>
+        <p class="muted">Das Konto, alle Sets darin, geteilte Links und die Statistik dazu werden endgültig gelöscht.
+          Das lässt sich nicht rückgängig machen. Mit derselben E-Mail-Adresse kann man sich danach neu registrieren.</p>
+        <label class="field"><span>Zur Bestätigung die E-Mail-Adresse eintippen</span>
+          <input name="email" type="email" autocomplete="off" placeholder="${esc(info.email)}"></label>
+        <p class="form-error" role="alert" hidden></p>
+        <div class="row-actions">
+          <span class="spacer"></span>
+          <button class="btn" type="button" data-close>Abbrechen</button>
+          <button class="btn danger-solid" type="submit">Endgültig löschen</button>
+        </div>
+      </form>`, async (f, close) => {
+      if (f.email.value.trim().toLowerCase() !== info.email.toLowerCase()) throw new Error('Die E-Mail-Adresse stimmt nicht mit diesem Konto überein.');
+      const { error } = await sb.rpc('admin_delete_account', { account: info.id, email: f.email.value.trim() });
+      if (error) throw adminError(error);
+      close();
+      statsNames.delete(info.id);
+      toast(`${info.name} wurde gelöscht.`);
+      if (location.hash === `#/statistik/${info.id}`) location.hash = '#/statistik';
+    });
+    form.email.focus();
+  }
+
+  // Sperren und Löschen auf der Profilseite
+  function accountTools(info) {
+    if (info.admin) return '<p class="muted small">Betreiber-Konto: kann hier nicht gesperrt oder gelöscht werden.</p>';
+    return `${info.block ? `<div class="block-note"><strong>🔒 Gesperrt seit ${new Date(info.block.at).toLocaleDateString('de-CH', { ...ZURICH, day: 'numeric', month: 'long', year: 'numeric' })}</strong>
+        <span>Grund: ${esc(info.block.reason)}</span></div>` : ''}
+      <div class="row-actions account-tools">
+        ${info.block ? '<button class="btn" type="button" data-tool="unblock">Sperre aufheben</button><button class="btn" type="button" data-tool="block">Grund ändern</button>'
+    : '<button class="btn" type="button" data-tool="block">Konto sperren</button>'}
+        <button class="btn danger" type="button" data-tool="delete">Konto löschen</button>
+      </div>`;
+  }
+
+  function wireAccountTools(body, info, reload) {
+    body.querySelectorAll('[data-tool]').forEach((b) => {
+      b.onclick = async () => {
+        if (b.dataset.tool === 'block') return openBlockDialog(info, reload);
+        if (b.dataset.tool === 'delete') return openAdminDeleteDialog(info);
+        const ok = await confirmDialog({ title: 'Sperre aufheben?', text: `${info.name} kann sich danach wieder anmelden und hat alle Sets wieder.`, confirmLabel: 'Aufheben' });
+        if (!ok) return;
+        let res;
+        try { res = await sb.rpc('admin_unblock_account', { account: info.id }); } catch (e) { res = { error: e }; }
+        toast(res.error ? authMessage(adminError(res.error)) : `${info.name} ist nicht mehr gesperrt.`);
+        reload();
+      };
+    });
+  }
+
+  function drawProfile(body, p, info, reload) {
+    if (!p) { // Konto ohne Statistik: nur die Kontodaten
+      document.title = `${info.name} · Statistik · Free Quiz`;
+      app.querySelector('h1').textContent = info.name;
+      body.innerHTML = `
+        <p class="profile-mail">${esc(info.email)}</p>
+        <p class="muted">Konto seit ${new Date(info.created).toLocaleDateString('de-CH', { ...ZURICH, day: 'numeric', month: 'long', year: 'numeric' })}</p>
+        ${accountTools(info)}
+        <p class="muted small">Zu diesem Konto gibt es keine Statistik. Die Person hat sie nicht erlaubt oder war noch nicht da.</p>`;
+      return wireAccountTools(body, info, reload);
+    }
     const { days, sessions } = p;
     const total = sessions.reduce((a, s) => a + (new Date(s.end) - new Date(s.start)), 0);
     const active = days.filter((d) => d.views > 0 || d.seconds > 0).length;
@@ -3034,6 +3205,7 @@
     body.innerHTML = `
       <p class="profile-mail">${esc(p.email)}</p>
       <p class="muted">Konto seit ${fullDate(p.created)}${lastText ? ` · ${lastText}` : ''}</p>
+      ${accountTools(info)}
       <div class="stats profile">
         <div><span class="num">${sessions.length ? FQ.durationText(total) : '–'}</span>Zeit in 30 Tagen</div>
         <div><span class="num">${statsNum(sessions.length)}</span>${sessions.length === 1 ? 'Besuch' : 'Besuche'} an ${plural(active, 'Tag', 'Tagen')}</div>
@@ -3055,7 +3227,8 @@
     wireChart(charts[0], dayItems);
     wireChart(charts[1], hourItems);
     const more = body.querySelector('[data-more]');
-    if (more) more.onclick = () => { statsAllSessions = true; drawProfile(body, p); };
+    if (more) more.onclick = () => { statsAllSessions = true; drawProfile(body, p, info, reload); };
+    wireAccountTools(body, info, reload);
   }
 
   function drawStats(body, st) {
@@ -3075,7 +3248,7 @@
           <span class="hb-num">${num(n)}<small>${FQ.shareText(n, total)}</small></span></li>`).join('')}</ul>` : '<p class="muted small">Noch keine Daten.</p>';
     };
     const sessions = st.sessions || [];
-    [...sessions, ...(st.accounts || [])].forEach((a) => statsNames.set(a.id, a.name));
+    [...sessions, ...(st.accounts || []), ...(st.blocked || [])].forEach((a) => statsNames.set(a.id, a.name));
     body.innerHTML = `
       <div class="stats">
         <div><span class="num">${num(days[days.length - 1].visits)}</span>Besucher heute</div>
@@ -3107,6 +3280,12 @@
           <tbody>${st.accounts.map((a) => `<tr><td>${profileLink(a)}</td><td>${num(a.days)}</td><td>${num(a.views)}</td><td>${a.last === days[days.length - 1].day ? 'heute' : short(a.last)}</td></tr>`).join('')}</tbody></table></div>`
           : '<p class="muted small">In diesem Zeitraum war noch kein angemeldetes Konto da.</p>'}
       </section>
+      ${(st.blocked || []).length ? `<section class="stat-box">
+        <h2>Gesperrte Konten</h2>
+        <div class="stat-table blocked"><table>
+          <thead><tr><th>Name</th><th>Grund</th></tr></thead>
+          <tbody>${st.blocked.map((a) => `<tr><td>${profileLink(a)}</td><td>${esc(a.reason)}</td></tr>`).join('')}</tbody></table></div>
+      </section>` : ''}
       <p class="muted small">Gezählt wird nur, wer „Statistik“ erlaubt hat. Ein Besucher ist ein Browser pro Tag: Wer an drei Tagen kommt, zählt als drei Besuche.
         Deine eigenen Besuche mit diesem Konto zählen nicht mit.</p>`;
 
