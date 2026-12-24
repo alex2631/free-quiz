@@ -804,8 +804,8 @@
     const ico = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
     const todo = st.total - st.known;
     app.innerHTML = `
+      <a class="back" href="#/">‹ Alle Sets</a>
       <section class="set-hero">
-        <a class="back" href="#/">‹ Alle Sets</a>
         <div class="set-top">
         <div>
           <h1 class="set-title">${esc(set.title)}</h1>

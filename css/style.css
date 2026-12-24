@@ -1219,6 +1219,17 @@ mark.todo { background: color-mix(in srgb, var(--learn) 30%, transparent); color
   .sticky-actions .spacer { display: none; }
 }
 
+/* Handy: Die Kopfzeile scrollt mit, sonst verdeckt sie den Zurück-Link, sobald die Seite etwas
+   nach unten rutscht (z. B. wenn die Tastatur aufgeht). Dafür bleibt der Zurück-Link oben stehen. */
+@media (max-width: 560px), (max-height: 500px) and (pointer: coarse) {
+  .topbar { position: static; }
+  a.back {
+    position: sticky; top: 0.4rem; z-index: 9; box-sizing: border-box; max-width: calc(100% + 1.2rem);
+    margin: -0.45rem -0.6rem 0.35rem; padding: 0.45rem 0.6rem; border-radius: 10px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--bg);
+  }
+}
+
 /* Eingabefelder am iPhone nicht reinzoomen (Schrift mind. 16px) */
 @media (hover: none) and (pointer: coarse) {
   input, textarea, select { font-size: 16px; }
