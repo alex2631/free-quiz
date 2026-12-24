@@ -346,11 +346,18 @@
   // words: [{ text, x0, y0, x1, y1 }] einer PDF-Seite (y wächst nach unten).
   // Ergebnis: { columns: true, pairs: [[Begriff, Definition], …] } wenn es eine
   // linke und eine rechte Spalte gibt, sonst { columns: false, lines: [...] }.
+  // Bei einer Quizlet-Liste (Drucken → groß) zusätzlich title: Name des Sets.
   function layoutPairs(words) {
-    const ws = (words || [])
+    let ws = (words || [])
       .map((w) => ({ ...w, text: String(w.text || '').trim() }))
       .filter((w) => w.text && w.x1 > w.x0 && w.y1 > w.y0);
     if (!ws.length) return { columns: false, lines: [] };
+
+    const { title, rest } = stripPageFrame(ws);
+    const quizlet = title !== null;
+    const extra = quizlet ? { title } : {};
+    ws = rest;
+    if (!ws.length) return { columns: false, lines: [], ...extra };
 
     const heights = ws.map((w) => w.y1 - w.y0).sort((a, b) => a - b);
     const medH = heights[Math.floor(heights.length / 2)];
@@ -383,44 +390,83 @@
       const b = Math.min(BINS - 1, Math.floor((w.x1 - minX) / binW));
       for (let i = a; i <= b; i++) cover[i]++;
     }
-    const allowed = Math.floor(rows.length * 0.05); // ein paar Ausreisser erlaubt
-    const minGap = Math.max(medH * 1.1, width * 0.02);
-    let best = null;
-    let start = -1;
-    for (let i = Math.floor(BINS * 0.1); i <= Math.ceil(BINS * 0.9); i++) {
-      const free = i < BINS * 0.9 && cover[i] <= allowed;
-      if (free && start < 0) start = i;
-      if (!free && start >= 0) {
-        const gapW = (i - start) * binW;
-        const center = minX + ((start + i) / 2) * binW;
-        if (gapW >= minGap && (!best || gapW > best.w)) best = { w: gapW, x: center };
-        start = -1;
+    const strict = Math.floor(rows.length * 0.05); // ein paar Ausreisser erlaubt
+    const wideGap = Math.max(medH * 1.1, width * 0.02);
+    const findGap = (allowed, minGap) => {
+      let found = null;
+      let start = -1;
+      for (let i = Math.floor(BINS * 0.1); i <= Math.ceil(BINS * 0.9); i++) {
+        const free = i < BINS * 0.9 && cover[i] <= allowed;
+        if (free && start < 0) start = i;
+        if (!free && start >= 0) {
+          const gapW = (i - start) * binW;
+          const center = minX + ((start + i) / 2) * binW;
+          if (gapW >= minGap && (!found || gapW > found.w)) found = { w: gapW, x: center };
+          start = -1;
+        }
       }
-    }
+      return found;
+    };
+    // Erst streng, dann lockerer: schmale Lücke oder ein Titel quer über beide Spalten
+    const best = quizlet ? findGap(strict, medH * 0.25)
+      : findGap(strict, wideGap) || findGap(rows.length >= 8 ? Math.max(1, strict) : strict, medH * 0.5);
 
     if (best) {
       const both = rows.filter((r) => r.words.some((w) => (w.x0 + w.x1) / 2 < best.x)
         && r.words.some((w) => (w.x0 + w.x1) / 2 >= best.x)).length;
-      if (both >= Math.max(2, rows.length * 0.4)) {
+      // Schmale Lücke: nur glauben, wenn fast jede Zeile links und rechts etwas hat
+      const need = quizlet ? 1 : best.w >= wideGap ? Math.max(2, rows.length * 0.4) : Math.max(5, rows.length * 0.8);
+      if (both >= need) {
         const SEP = /^[-–—=:;|]+$/;
-        const pairs = [];
-        for (const r of rows) {
-          const left = rowText(r.words.filter((w) => (w.x0 + w.x1) / 2 < best.x && !SEP.test(w.text)));
-          const right = rowText(r.words.filter((w) => (w.x0 + w.x1) / 2 >= best.x && !SEP.test(w.text)));
-          if (!left && !right) continue;
-          const prev = pairs[pairs.length - 1];
-          // Nur eine Seite gefüllt: umgebrochene Zeile, gehört zur Zeile darüber
-          if (prev && (!left || !right)) {
-            if (left) prev[0] = prev[0] ? `${prev[0]} ${left}` : left;
-            if (right) prev[1] = prev[1] ? `${prev[1]} ${right}` : right;
-          } else {
-            pairs.push([left, right]);
-          }
-        }
-        return { columns: true, pairs };
+        const lines = rows.map((r) => ({
+          yc: r.yc,
+          left: rowText(r.words.filter((w) => (w.x0 + w.x1) / 2 < best.x && !SEP.test(w.text))),
+          right: rowText(r.words.filter((w) => (w.x0 + w.x1) / 2 >= best.x && !SEP.test(w.text))),
+        })).filter((l) => l.left || l.right);
+        return { columns: true, pairs: joinWrapped(lines, medH * 1.6, quizlet ? medH * 1.5 : 0), ...extra };
       }
     }
-    return { columns: false, lines: rows.map((r) => rowText(r.words)).filter(Boolean) };
+    return { columns: false, lines: rows.map((r) => rowText(r.words)).filter(Boolean), ...extra };
+  }
+
+  // Kopf einer Quizlet-Liste (Titel und Link) und Seitenzahl „1 / 6“ weglassen.
+  // title ist null, wenn es keine Quizlet-Liste ist.
+  function stripPageFrame(ws) {
+    const bottom = Math.max(...ws.map((w) => w.y1));
+    let rest = ws.filter((w) => !(/^\d+\s*\/\s*\d+$/.test(w.text) && w.y1 === bottom));
+    const link = rest.find((w) => /quizlet\.com\/_/.test(w.text));
+    if (!link) return { title: null, rest };
+    const head = rest.filter((w) => w.y1 <= link.y1 + 1);
+    const title = head.filter((w) => w.y1 < link.y0 + (link.y1 - link.y0) / 2)
+      .sort((a, b) => a.y1 - b.y1 || a.x0 - b.x0).map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim();
+    rest = rest.filter((w) => !head.includes(w));
+    return { title, rest };
+  }
+
+  // Umgebrochene Zeilen zusammenfügen. Ist nur eine Seite gefüllt, gehört die Zeile zur näheren
+  // Nachbarzeile (im Zweifel zur oberen). So klappt es auch, wenn der Begriff in der Mitte neben
+  // einer zweizeiligen Definition steht. near: grösster Abstand nach unten, damit ein Titel
+  // über der Liste nicht zur ersten Karte kommt. tight: näher als das = sicher dieselbe Karte.
+  function joinWrapped(lines, near, tight) {
+    const gap = (i) => (i > 0 && i < lines.length ? lines[i].yc - lines[i - 1].yc : Infinity);
+    const full = lines.map((l) => !!(l.left && l.right));
+    const isTight = lines.map((l, i) => i > 0 && full[i] && full[i - 1] && gap(i) < tight);
+    const useTight = isTight.filter(Boolean).length < full.filter(Boolean).length / 2; // sonst ist die Liste einfach eng
+    const joined = lines.map(() => false); // joined[i]: Zeile i gehört zu Zeile i - 1
+    lines.forEach((l, i) => {
+      if (useTight && isTight[i]) joined[i] = true;
+      if (full[i]) return;
+      if (gap(i + 1) < near && gap(i + 1) < gap(i) * 0.9) joined[i + 1] = true;
+      else if (i > 0) joined[i] = true;
+    });
+    const pairs = [];
+    lines.forEach((l, i) => {
+      if (!joined[i]) pairs.push(['', '']);
+      const p = pairs[pairs.length - 1];
+      if (l.left) p[0] = p[0] ? `${p[0]} ${l.left}` : l.left;
+      if (l.right) p[1] = p[1] ? `${p[1]} ${l.right}` : l.right;
+    });
+    return pairs;
   }
 
   // ---------- Konto: Sets von Gerät und Konto zusammenführen ----------

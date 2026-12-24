@@ -927,6 +927,7 @@
         <div class="tab-pane" data-pane="pdf" hidden>
           <p class="muted small">PDF mit einer Vokabelliste auswählen, z. B. ein Arbeitsblatt. Free Quiz liest den Text
             direkt auf deinem Gerät, nichts wird hochgeladen. Begriffe links und Definitionen rechts werden automatisch zugeordnet.</p>
+          <p class="muted small"><strong>Von Quizlet:</strong> Beim Set auf die drei Punkte und „Drucken“ klicken, das Layout „groß“ wählen, das PDF speichern und hier auswählen.</p>
           <label class="drop-zone" id="dropZone">
             <input type="file" id="pdfFile" accept="application/pdf,.pdf" multiple hidden>
             <span class="drop-icon" aria-hidden="true"></span>
@@ -1116,6 +1117,13 @@
     }
 
     function usePdfResults(results) {
+      // Name des Quizlet-Sets übernehmen, wenn noch kein Titel da ist
+      const named = results.find((r) => r.title);
+      const titleField = $('#title');
+      if (named && !titleField.value.trim()) {
+        titleField.value = named.title.slice(0, titleField.maxLength > 0 ? titleField.maxLength : 200);
+        titleField.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       if (!results.some((r) => r.columns)) {
         const text = results.flatMap((r) => r.lines).join('\n');
         $('#bulk').value = text; // Zum Nachschauen auch im Reiter „Ein Text“
@@ -1123,12 +1131,16 @@
         return;
       }
       const pairs = [];
+      let missed = 0;
       results.forEach((r) => {
-        if (r.columns) pairs.push(...r.pairs);
-        else FQ.parseImport(r.lines.join('\n')).cards.forEach((c) => pairs.push([c.term, c.definition]));
+        if (r.columns) { pairs.push(...r.pairs); return; }
+        const { cards, skipped } = FQ.parseImport(r.lines.join('\n'));
+        cards.forEach((c) => pairs.push([c.term, c.definition]));
+        missed += skipped.length;
       });
-      openPreview(pairs.map((p) => p[0]), pairs.map((p) => p[1]), false);
-      toast(`${plural(pairs.length, 'Zeile', 'Zeilen')} erkannt. Bitte in der Vorschau prüfen.`);
+      openPreview(pairs.map((p) => p[0]), pairs.map((p) => p[1]), false, results.every((r) => r.columns && r.title));
+      if (missed) toast(`${plural(pairs.length, 'Zeile', 'Zeilen')} erkannt, ${plural(missed, 'Zeile', 'Zeilen')} nicht. Bitte mit dem PDF vergleichen.`, true);
+      else toast(`${plural(pairs.length, 'Zeile', 'Zeilen')} erkannt. Bitte in der Vorschau prüfen.`);
     }
 
     $('#pdfFile').onchange = (e) => {
@@ -1167,8 +1179,9 @@
     document.addEventListener('paste', onPaste);
     cleanup.push(() => document.removeEventListener('paste', onPaste));
 
-    function openPreview(terms, defs, fromBlock) {
-      pv = { terms: terms.slice(), defs: defs.slice(), fromBlock };
+    // sure: Zeilenumbrüche sind schon zusammengefügt, keine Vorschläge zum Verbinden zeigen
+    function openPreview(terms, defs, fromBlock, sure = false) {
+      pv = { terms: terms.slice(), defs: defs.slice(), fromBlock, sure };
       renderPreview();
       preview.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -1198,6 +1211,7 @@
 
     function previewStatus() {
       const rows = FQ.columnPairs(pv.terms, pv.defs);
+      if (pv.sure) rows.forEach((r) => { r.termCont = false; r.defCont = false; });
       return {
         rows,
         complete: rows.filter((r) => r.term && r.def).length,

@@ -362,6 +362,54 @@ test('layoutPairs ohne Spalten liefert die Zeilen als Text', () => {
   assert.deepEqual(FQ.layoutPairs([]), { columns: false, lines: [] });
 });
 
+test('layoutPairs hängt einen Titel über der Liste nicht an die erste Karte', () => {
+  const words = fakeWords([['boss', 'Chef'], ['wall', 'Wand'], ['cow', 'Kuh']], { lineH: 12 });
+  words.push({ text: 'Vocabulaire du récit', x0: 50, x1: 250, y0: 50, y1: 62 });
+  assert.deepEqual(FQ.layoutPairs(words).pairs, [['Vocabulaire du récit', ''], ['boss', 'Chef'], ['wall', 'Wand'], ['cow', 'Kuh']]);
+});
+
+// Eine Seite „Drucken → groß“ von Quizlet: zentrierte Spalten, Kopfzeile, Seitenzahl.
+// cells: [links, rechts, Höhe]; mehrzeilige Zellen als Array
+function quizletPage(cells) {
+  const at = (text, xc, y, h = 24, w = text.length * 8.5) => ({ text, x0: xc - w / 2, x1: xc + w / 2, y0: y - h, y1: y });
+  const words = [at('Leçon 1 - Entrée et Atelier A', 245, 33, 16, 359), at('Lerne online unter https://quizlet.com/_abc', 152, 51, 12, 174)];
+  for (const [left, right, y] of cells) {
+    [[left, 159], [right, 449]].forEach(([cell, xc]) => {
+      const list = [].concat(cell);
+      list.forEach((t, i) => words.push(at(t, xc, y + (i - (list.length - 1) / 2) * 33, 24, Math.min(279, t.length * 8.5))));
+    });
+  }
+  words.push(at('1 / 6', 306, 770, 8, 12));
+  return words;
+}
+
+test('layoutPairs liest Quizlet-Listen: Kopf weg, schmale Lücke, Titel', () => {
+  const res = FQ.layoutPairs(quizletPage([
+    ['une route', 'eine (Land)Strasse', 89], ['un représentant, une représentante', 'ein Vertreter/eine Vertreterin', 132],
+    ['en route pour', 'auf dem Weg nach/in...; auf nach/in...', 176], ["l'Allemagne (f) - en Allemagne", 'Deutschland, nach / in Deutschland', 220],
+  ]));
+  assert.equal(res.columns, true);
+  assert.equal(res.title, 'Leçon 1 - Entrée et Atelier A');
+  assert.deepEqual(res.pairs, [
+    ['une route', 'eine (Land)Strasse'], ['un représentant, une représentante', 'ein Vertreter/eine Vertreterin'],
+    ['en route pour', 'auf dem Weg nach/in...; auf nach/in...'], ["l'Allemagne (f) - en Allemagne", 'Deutschland, nach / in Deutschland'],
+  ]);
+  assert.deepEqual(FQ.layoutPairs(quizletPage([['mamie (f)', 'Oma, Omi', 89]])).pairs, [['mamie (f)', 'Oma, Omi']]);
+  assert.deepEqual(FQ.layoutPairs(quizletPage([])).lines, []);
+});
+
+test('layoutPairs setzt mehrzeilige Quizlet-Karten richtig zusammen', () => {
+  const res = FQ.layoutPairs(quizletPage([
+    ['au bord de qc', 'am Rande von etw.', 89], ['la seconde', ['die 10. Klasse', '(auf dem Lycée)'], 149],
+    ['drei', ['eins', 'zwei', 'drei'], 242], [['links a', 'links b'], ['rechts a', 'rechts b'], 335],
+    [['viel Text', 'links'], 'kurz', 412], ['Ende', 'fin', 472], ['noch', 'encore', 516],
+  ]));
+  assert.deepEqual(res.pairs, [
+    ['au bord de qc', 'am Rande von etw.'], ['la seconde', 'die 10. Klasse (auf dem Lycée)'], ['drei', 'eins zwei drei'],
+    ['links a links b', 'rechts a rechts b'], ['viel Text links', 'kurz'], ['Ende', 'fin'], ['noch', 'encore'],
+  ]);
+});
+
 test('pickSession mit includeKnown nimmt auch gekonnte Karten, die kommen zuletzt', () => {
   const cards = [
     { id: 'k1', progress: { known: true, seen: 1 } },
