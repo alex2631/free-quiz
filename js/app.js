@@ -3049,7 +3049,7 @@
       const closed = tickets.filter((t) => t.closed);
       box.innerHTML = `
         ${admin ? '' : '<p class="muted">Hast du eine Frage oder ein Problem? Schreib ein Ticket. Die Antwort kommt hier an.</p><p><a class="btn primary" href="#/mitteilungen/neu">+ Neues Ticket</a></p>'}
-        ${open.length ? list(open) : `<p class="muted">${admin ? 'Keine offenen Tickets.' : 'Keine offenen Mitteilungen.'}</p>`}
+        ${open.length ? list(open) : `<p class="muted">${admin ? 'Keine neuen Mitteilungen.' : 'Keine offenen Mitteilungen.'}</p>`}
         ${closed.length ? `<h2>Erledigt</h2>${list(closed)}<p class="muted small">Erledigtes wird nach 90 Tagen gelöscht.</p>` : ''}`;
     });
   }
